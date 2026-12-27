@@ -123,22 +123,31 @@ def _取GPU信息():
 
 
 def _取状态摘要():
-    relay_map = _relay._权重列表()
     relay_items = []
-    for key, winfo in relay_map.items():
-        try:
-            sz = (winfo.wan_path.stat().st_size + winfo.flash_path.stat().st_size) / (1024 ** 3)
-        except OSError:
-            sz = 0.0
-        relay_items.append({
-            "id": key,
-            "label": f"{key} · {sz:.1f}G",
-            "scale": int(winfo.scale),
-            "size_gb": round(sz, 1),
-            "quantized": ("W4A8" in key.upper()) or ("INT8" in key.upper()),
-        })
-    reca_items = _reca.list_recavsr_weights()
-    vae_items = _reca.list_vae_files()
+    try:
+        relay_map = _relay._权重列表()
+        for key, winfo in relay_map.items():
+            try:
+                sz = (winfo.wan_path.stat().st_size + winfo.flash_path.stat().st_size) / (1024 ** 3)
+            except OSError:
+                sz = 0.0
+            relay_items.append({
+                "id": key,
+                "label": f"{key} · {sz:.1f}G",
+                "scale": int(winfo.scale),
+                "size_gb": round(sz, 1),
+                "quantized": ("W4A8" in key.upper()) or ("INT8" in key.upper()),
+            })
+    except Exception:
+        pass
+    try:
+        reca_items = _reca.list_recavsr_weights()
+    except Exception:
+        reca_items = []
+    try:
+        vae_items = _reca.list_vae_files()
+    except Exception:
+        vae_items = []
     return {
         "gpu": _取GPU信息(),
         "relay_weights": relay_items,

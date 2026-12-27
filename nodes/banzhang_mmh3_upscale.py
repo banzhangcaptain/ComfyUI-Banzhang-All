@@ -2950,7 +2950,7 @@ def _detect_audio_driver(latent_dict, prompt):
                 proj_name = str(((data.get("chain") or {}).get("name")) or "").strip()
                 if not proj_name:
                     continue
-                from .. import csglide_store as _st
+                from ..core import csglide_store as _st
                 d = _st.chain_dir(proj_name)
                 if _st.ensure_db(d) == "db":
                     conn = _st._connect(d, create=False)

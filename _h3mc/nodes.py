@@ -144,9 +144,9 @@ def _encode_tail_audio(audio_vae, audio, seconds):
     """
     # 重采样与长度预算都走全家桶公共层（csglide_audio_io）：同一个插件里凡是
     # 往这颗音频 VAE 送音频的地方都共用一份，避免某一处漏掉限制就炸。
-    from ..csglide_audio_io import (AUDIO_VAE_HARD_CAP, AUDIO_VAE_SR,
-                                    audio_vae_budget_seconds, audio_vae_peak_gb,
-                                    encode_audio_latent, resample_waveform)
+    from ..core.csglide_audio_io import (AUDIO_VAE_HARD_CAP, AUDIO_VAE_SR,
+                                         audio_vae_budget_seconds, audio_vae_peak_gb,
+                                         encode_audio_latent, resample_waveform)
     waveform = audio["waveform"]  # [B, C, L]
     sr = int(audio["sample_rate"])
     vae_sr = int(getattr(audio_vae, "audio_sample_rate", AUDIO_VAE_SR))

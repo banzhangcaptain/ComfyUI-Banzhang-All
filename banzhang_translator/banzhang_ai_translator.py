@@ -259,7 +259,7 @@ class BanzhangAITranslator:
         torchaudio.load 对所有格式都失败，等于每次白跑一轮；且手写的整数位深
         归一与 ndim 修正在长尾格式上并不可靠。
         """
-        from ..csglide_audio_io import decode_audio_file
+        from ..core.csglide_audio_io import decode_audio_file
         return decode_audio_file(path)
 
     @staticmethod
@@ -267,7 +267,7 @@ class BanzhangAITranslator:
         """重采样到目标采样率；torchaudio / swresample / 线性插值三档自动降级。"""
         if sr_from == sr_to:
             return wav
-        from ..csglide_audio_io import resample_waveform
+        from ..core.csglide_audio_io import resample_waveform
         return resample_waveform(wav, sr_from, sr_to)
 
     def _audio_to_wav_b64(self, path=None, start=None, end=None, waveform=None, sample_rate=None):

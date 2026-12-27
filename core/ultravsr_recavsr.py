@@ -16,7 +16,6 @@ import threading
 import time
 from pathlib import Path
 
-import av
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -30,19 +29,67 @@ try:
 except Exception:  # noqa: BLE001
     InputImpl, VideoFromFile = None, None
 
-from .._recavsr import loader as _recavsr_loader
-from .._recavsr.session import (
-    DecoderStream,
-    VideoStream,
-    adain_color_fix,
-    block_schedule,
-    padded_size,
-    prepare_block,
-    scaled_size,
-    upscale_frames,
-    wavelet_color_fix,
-)
-from .._recavsr.video_io import ENCODERS, ArrayFrames, FileFrames, Writer, pick_encoder
+# ReCaVSR 运行时依赖（PyAV / _recavsr / comfy.quant_ops / ComfyAttention）采用懒加载：
+# 启动期绝不硬导入，避免用户环境缺 av、缺 triton 或 ComfyUI 版本稍旧时导致整个 BanZhangUltraVSR 节点静默消失。
+av = None
+_recavsr_loader = None
+DecoderStream = VideoStream = None
+adain_color_fix = block_schedule = padded_size = prepare_block = None
+scaled_size = upscale_frames = wavelet_color_fix = None
+ENCODERS = ArrayFrames = FileFrames = Writer = pick_encoder = None
+_RECAVSR_RUNTIME_READY = False
+
+
+def _ensure_recavsr_runtime():
+    """按需加载 ReCaVSR 算法包与 PyAV；缺失时给出明确中文提示而非启动期炸节点。"""
+    global av, _recavsr_loader, _RECAVSR_RUNTIME_READY
+    global DecoderStream, VideoStream, adain_color_fix, block_schedule
+    global padded_size, prepare_block, scaled_size, upscale_frames, wavelet_color_fix
+    global ENCODERS, ArrayFrames, FileFrames, Writer, pick_encoder
+    if _RECAVSR_RUNTIME_READY:
+        return
+    try:
+        import av as _av
+    except Exception as e:
+        raise RuntimeError(
+            "ReCaVSR 需要 PyAV（av>=12）以读写流式视频。请在 ComfyUI 的 Python 环境中运行 "
+            f"`python -m pip install av` 后重启（原始错误：{e}）。"
+        ) from e
+    try:
+        from .._recavsr import loader as _loader
+        from .._recavsr.session import (
+            DecoderStream as _DecoderStream,
+            VideoStream as _VideoStream,
+            adain_color_fix as _adain_color_fix,
+            block_schedule as _block_schedule,
+            padded_size as _padded_size,
+            prepare_block as _prepare_block,
+            scaled_size as _scaled_size,
+            upscale_frames as _upscale_frames,
+            wavelet_color_fix as _wavelet_color_fix,
+        )
+        from .._recavsr.video_io import (
+            ENCODERS as _ENCODERS,
+            ArrayFrames as _ArrayFrames,
+            FileFrames as _FileFrames,
+            Writer as _Writer,
+            pick_encoder as _pick_encoder,
+        )
+    except Exception as e:
+        raise RuntimeError(
+            "ReCaVSR 引擎加载失败：请确认插件包完整包含 `_recavsr/` 目录（请重新拉取完整插件包），"
+            f"若只需普通超分可切换至 RelayVSR 引擎（原始错误：{e}）。"
+        ) from e
+    av = _av
+    _recavsr_loader = _loader
+    DecoderStream, VideoStream = _DecoderStream, _VideoStream
+    adain_color_fix, block_schedule = _adain_color_fix, _block_schedule
+    padded_size, prepare_block = _padded_size, _prepare_block
+    scaled_size, upscale_frames, wavelet_color_fix = _scaled_size, _upscale_frames, _wavelet_color_fix
+    ENCODERS, ArrayFrames, FileFrames, Writer, pick_encoder = (
+        _ENCODERS, _ArrayFrames, _FileFrames, _Writer, _pick_encoder
+    )
+    _RECAVSR_RUNTIME_READY = True
 
 FOLDER = "recavsr"
 # 在 torch.inference_mode() 下 RTX 3090 实测为 1.68~1.78 MB/token，取 2.0 MB/token 留约 15% 安全余量
@@ -182,6 +229,7 @@ def _resolve_weight_path(weight_id):
 
 def get_recavsr_model(weight_id=""):
     """带缓存加载 ReCaVSR 模型组，切权重时自动清旧缓存防双份占显存。"""
+    _ensure_recavsr_runtime()
     item = _resolve_weight_path(weight_id)
     if not item["ready"]:
         miss_str = "、".join(item["missing"])
@@ -471,6 +519,7 @@ def _build_feather_weights(tiles, total_h, total_w, device, overlap=TILE_OVERLAP
 
 
 def _finish_frame(rgb, frames, color_fix, sharpness=1.0):
+    _ensure_recavsr_runtime()
     s = max(0.0, min(1.0, float(sharpness)))
     if color_fix == "wavelet":
         x = wavelet_color_fix(rgb, frames, sharpness=s)
@@ -548,6 +597,7 @@ def run_recavsr_upscale(
 
     返回 (out_path_or_none, file_name_or_none, subfolder_or_none, image_tensor_or_none)
     """
+    _ensure_recavsr_runtime()
     if decoder == "vae" and vae is None:
         vae = get_wan_vae(vae_name)
 
