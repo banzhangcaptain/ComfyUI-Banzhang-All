@@ -104,7 +104,7 @@ export function installSeg(ui) {
     const p = projObj || castProject(ui.node);
     const key = projectKeyOf(p);
     if (!key) return false;
-    if (ui.st.project_key && !sameProjectKey(ui.st.project_key, key)) {
+    if (ui.st.project_key && !sameProjectKey(ui.st.project_key, key, p && p.name)) {
       console.warn("[隔离] 媒体架检测到工程身份变化，强制清空旧工程残留:", ui.st.project_key, "→", key);
       Object.keys(rackSaveTimers).forEach((k) => { clearTimeout(rackSaveTimers[k]); delete rackSaveTimers[k]; });
       ui.st.shared = false;
@@ -115,7 +115,7 @@ export function installSeg(ui) {
       ui.commit({ persist: false });
       return true;
     }
-    if (!ui.st.project_key) ui.st.project_key = key;
+    if (!ui.st.project_key || ui.st.project_key !== key) ui.st.project_key = key;
     return false;
   }
 
@@ -247,9 +247,16 @@ export function installSeg(ui) {
                          clip: key, reason: "fixup" });
         return true;
       }
-      /* 本段还没有记忆 → 落到下面正常流程（借工程快照 / 空架）。此时 cur===key，
-         "存旧段"就是把当前架面记为本段记忆——架面对着呢就是捡回记忆，架面不
-         对也只能以它为准，没有更真的事实来源。 */
+      /* 本段还没有记忆：如果架面上已经有素材，人就在本段，当前架面就是本段
+         唯一真值 —— 直接收口进 segs[key] 并补落库，绝不往下落入 load(emptyRack())
+         把自己清空（否则 hydrate 保住的本地素材会在 replayCurrent 广播时瞬间归零）。 */
+      if (rackHasFile(ui.st)) {
+        ui.st.segs[key] = snapshot();
+        syncSegChip();
+        ui.commit({ persist: false });
+        scheduleRackSave(key);
+        return false;
+      }
     }
     const keep = ui.st.segs;
     let s = (key && keep[key]) || null;
@@ -466,32 +473,58 @@ export function installSeg(ui) {
    * 当前段。灌库同步期间抑制落盘回声，空素材也按记录恢复。
    * 返回灌入的段数。旧 bag 没有本函数，由 bz_project_sync 走整包 load 兜底。
    */
-  function hydrateRacks(racks, curCid) {
+  function hydrateRacks(racks, curCid, opts) {
     hydrating = true;
     try {
-    let n = 0;
-    /* 整包灌库代表新工程全量视图：先清空旧工程残留的 segs，再灌入本工程各段。 */
-    ui.st.segs = {};
-    const _hpKey = projectKeyOf(castProject(ui.node));
-    if (_hpKey) ui.st.project_key = _hpKey;
-    Object.keys(racks || {}).forEach((cid) => {
-      const rk = racks[cid];
-      if (rk && rk.slots) {
-        ui.st.segs[String(cid)] = {
-          slots: JSON.parse(JSON.stringify(rk.slots || { images: [], videos: [], audios: [] })),
-          fps: rk.fps || 0, audio_out: rk.audio_out || 0,
-        };
-        n++;
+    const clearOnEmpty = !(opts && opts.clearOnEmpty === false);
+    const curProj = castProject(ui.node);
+    const _hpKey = projectKeyOf(curProj);
+    const prevKey = ui.st.project_key || "";
+    const sameProj = sameProjectKey(prevKey, _hpKey, curProj && curProj.name);
+    const validCids = Object.keys(racks || {}).filter((cid) => racks[cid] && racks[cid].slots);
+    if (!validCids.length) {
+      /* 自动回灌（非显式切工程）时，若后端库尚无 racks 但本地同工程架面/分段已有素材，
+         保留本地素材不盲清（防止双标签页切换或未落库素材被空库冲掉）。 */
+      const localHasFile = rackHasFile(ui.st)
+        || Object.values(ui.st.segs || {}).some((s) => rackHasFile(s));
+      if (!clearOnEmpty && sameProj && localHasFile) {
+        if (_hpKey) ui.st.project_key = _hpKey;
+        const targetCid = curCid ? String(curCid) : String(ui.st.cur || "");
+        let needSaveCid = "";
+        if (targetCid) {
+          ui.st.cur = targetCid;
+          if (rackHasFile(ui.st) && !rackHasFile(ui.st.segs && ui.st.segs[targetCid])) {
+            ui.st.segs = ui.st.segs || {};
+            ui.st.segs[targetCid] = snapshot();
+            needSaveCid = targetCid;
+          }
+        }
+        syncSegChip();
+        console.log("[状态库] 媒体架 hydrateRacks 库内 0 段，保留同工程本地素材", targetCid || "(无段号)");
+        if (needSaveCid) queueMicrotask(() => scheduleRackSave(needSaveCid));
+        return 0;
       }
-    });
-    if (!n) {
       /* 切到空工程 / 老 JSON 工程（库内无 racks）：显式清空可见架面，避免残留旧工程素材。 */
+      ui.st.segs = {};
+      if (_hpKey) ui.st.project_key = _hpKey;
       try { load(emptyRack(), true); } finally { ui.st.cur = curCid ? String(curCid) : ""; }
       syncSegChip();
       ui.commit({ persist: false });
       console.log("[状态库] 媒体架 hydrateRacks 灌入 0 段（已清空架面）");
       return 0;
     }
+    let n = 0;
+    /* 整包灌库代表新工程全量视图：先清空旧工程残留的 segs，再灌入本工程各段。 */
+    ui.st.segs = {};
+    if (_hpKey) ui.st.project_key = _hpKey;
+    validCids.forEach((cid) => {
+      const rk = racks[cid];
+      ui.st.segs[String(cid)] = {
+        slots: JSON.parse(JSON.stringify(rk.slots || { images: [], videos: [], audios: [] })),
+        fps: rk.fps || 0, audio_out: rk.audio_out || 0,
+      };
+      n++;
+    });
     /* 后端 current 可能是空串（刚由音频排段建出来的新工程）。以前这里直接
        跳过整个 if，架面停在旧 DOM 上不重画 —— 库里已经换成 3 个音频槽，
        用户却还看着 1 张卡。退回架面自己的当前段，再兜底第一段。 */

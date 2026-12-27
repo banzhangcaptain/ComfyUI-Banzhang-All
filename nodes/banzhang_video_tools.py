@@ -1943,16 +1943,59 @@ class banzhangVideoCombine:
         print(f"🧠 [视频合并] 图像透传无人接 → 只留首帧（输入 {帧数} 帧，{释放GB:.2f} GB）")
         return ret
 
-    def _出片后净化(self):
-        """与「🧹 全能系统净化」共用同一套清理实现（卸载模型 + 清缓存 + 离群 VBAR + 流缓存回收）。
+    @staticmethod
+    def _安排收尾清节点缓存():
+        """向 ComfyUI 队列登记 free_memory，待本轮工作流结束后清空节点输出缓存并补裁内存。
 
-        默认不裁锁页内存与工作集，避免多段出片（如一采→二采）中途误伤主机权重缓存。
+        当前节点还在执行链路里，不能中途直接 reset 缓存；立 flag 后 ComfyUI 会在本轮
+        全部节点执行完毕后安全执行 e.reset() + gc.collect()，守护线程随后再补裁一次
+        进程工作集，把缓存里占着的大张量和模型内存真正还给系统。
         """
+        try:
+            from server import PromptServer
+            q = getattr(getattr(PromptServer, "instance", None), "prompt_queue", None)
+            if q is None:
+                return
+            q.set_flag("unload_models", True)
+            q.set_flag("free_memory", True)
+
+            def _post_trim():
+                import gc as _gc
+                import time as _time
+                try:
+                    # 等当前任务结束且主循环消费完 free_memory（最多等 15 秒，不阻塞退出）
+                    deadline = _time.monotonic() + 15.0
+                    while _time.monotonic() < deadline:
+                        running, _queued = q.get_current_queue()
+                        flags = q.get_flags(reset=False)
+                        if not running and not flags.get("free_memory"):
+                            _time.sleep(0.25)
+                            break
+                        _time.sleep(0.15)
+                    # 若期间又开始了新任务，就不介入，避免影响新任务
+                    running, _queued = q.get_current_queue()
+                    if running:
+                        return
+                    from .banzhang_vram_cleaner import 裁工作集, _release_aimdo_pinned_ram
+                    _release_aimdo_pinned_ram()
+                    _gc.collect()
+                    _gc.collect()
+                    裁工作集()
+                except Exception:
+                    pass
+
+            t = threading.Thread(target=_post_trim, name="bz_post_purge_ram", daemon=True)
+            t.start()
+        except Exception:
+            pass
+
+    def _出片后净化(self):
+        """与「🧹 全能系统净化」共用同一套清理实现（卸载模型 + 清缓存 + 离群 VBAR + 释放系统内存）。"""
         try:
             import comfy.model_management as 模型管理
             清理前 = 模型管理.get_free_memory()
             from .banzhang_vram_cleaner import 执行深度清理, aimdo_enabled
-            执行深度清理(True, True, 裁工作集_=False)
+            _, _, 内存前, 内存后 = 执行深度清理(True, True, 裁工作集_=True)
             清理后 = 模型管理.get_free_memory()
             释放 = (清理后 - 清理前) / 1024**3
             剩余显存 = 清理后 / 1024**3
@@ -1963,7 +2006,11 @@ class banzhangVideoCombine:
                     aimdo_str = f" | AIMDO剩余 {_aimdo_ctl.get_total_vram_usage()/1024**3:.2f} GB"
             except Exception:
                 pass
-            print(f"🧹 [视频合并] 出片后自动净化 | 释放显存 {释放:.2f} GB | 可用显存 {剩余显存:.2f} GB{aimdo_str}")
+            mem_str = ""
+            if 内存前 > 0 and 内存后 > 0:
+                mem_str = f" | 进程内存 {内存前/1024**3:.2f}→{内存后/1024**3:.2f} GB"
+            print(f"🧹 [视频合并] 出片后自动净化 | 释放显存 {释放:.2f} GB | 可用显存 {剩余显存:.2f} GB{aimdo_str}{mem_str}")
+            self._安排收尾清节点缓存()
         except Exception as e:
             print(f"[视频合并] ⚠️ 自动净化失败（不影响出片）: {e}")
 

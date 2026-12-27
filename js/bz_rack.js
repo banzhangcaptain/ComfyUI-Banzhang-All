@@ -250,12 +250,22 @@ export function projectKeyOf(proj) {
   return name ? "name:" + name : "";
 }
 
-/** 判断两个工程身份键是否一致；任一方为空（老存档未打标）时返回 true 保持兼容。 */
-export function sameProjectKey(a, b) {
+/** 判断两个工程身份键是否一致；任一方为空（老存档未打标）时返回 true 保持兼容。
+ *  若提供 fallbackName（当前工程名），允许同一工程从 "name:<片名>" 平滑升级为 "uid:<编号>"，
+ *  避免导演台首次拉回 project_uid 时误判成切工程并清空画布素材。 */
+export function sameProjectKey(a, b, fallbackName) {
   const sa = String(a || "").trim();
   const sb = String(b || "").trim();
   if (!sa || !sb) return true;
-  return sa === sb;
+  if (sa === sb) return true;
+  const fn = String(fallbackName || "").trim();
+  if (fn) {
+    const nameKey = "name:" + fn;
+    if ((sa === nameKey && sb.startsWith("uid:")) || (sb === nameKey && sa.startsWith("uid:"))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /* ---- 共享的「当前段」 ------------------------------------------------

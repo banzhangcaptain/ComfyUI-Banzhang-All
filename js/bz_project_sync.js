@@ -252,14 +252,14 @@ function anyRackNode(cn) {
 
 /** 媒体架灌库：新 bag 走 hydrateRacks；旧 bag 用整包 rack_data（旧 load 支持
  *  segs/cur 恢复），至少保证数据与渲染正确。 */
-function hydrateRackNode(rn, racks, curCid) {
+function hydrateRackNode(rn, racks, curCid, opts) {
   const normed = {};
   Object.keys(racks || {}).forEach((cid) => {
     const r = normRack(racks[cid]);
     if (r) normed[String(cid)] = r;
   });
   if (rn.gmr && rn.gmr.BAG_VERSION === BZ_BAG_VERSION && typeof rn.gmr.hydrateRacks === "function") {
-    return rn.gmr.hydrateRacks(normed, curCid);
+    return rn.gmr.hydrateRacks(normed, curCid, opts);
   }
   /* 旧 bag 兼容路径：把全段 segs 塞进 rack_data 整包，让旧 load 一次性恢复。 */
   const w = (rn.widgets || []).find((x) => x.name === "rack_data");
@@ -404,9 +404,9 @@ async function _hydrateFromStore(castNode, force) {
       if (i >= 0) proj.idx = i;
     }
 
-    /* 2) 媒体架（等节点就绪）。 */
+    /* 2) 媒体架（等节点就绪）。同工作流自动回灌在库内 0 段时保留本地同工程素材，不盲清。 */
     if (rn) {
-      hydrateRackNode(rn, rackByCid, data.current || "");
+      hydrateRackNode(rn, rackByCid, data.current || "", { clearOnEmpty: false });
       /* 回填静默失败检测：库里有素材、灌完媒体架却还是空的 —— 以前这里一声不
          吭，用户打开工作流看到空架子只会以为自己忘了摆素材，然后手工重摆一遍
          （摆完刷新又没了）。现在直接把原因喊出来。
@@ -525,9 +525,9 @@ async function applyProjectBundle(castNode, name, data, opts) {
     : ((data.chain && data.chain.transitions) || {});
   p.transitions = JSON.parse(JSON.stringify(tr || {}));
 
-  /* 媒体架灌库（racks 缺省的老工程 = 清空，事实正确）。 */
+  /* 媒体架灌库（显式切工程：racks 缺省的老工程/空工程必须清空旧工程残留）。 */
   const rn = await waitRack(castNode, waitMs);
-  if (rn) hydrateRackNode(rn, racks, data.current || "");
+  if (rn) hydrateRackNode(rn, racks, data.current || "", { clearOnEmpty: true });
 
   /* 文案台：有档案就灌回；目标工程尚无文案记录时一律灌空包归零，
      禁止传 null 导致旧工程 global/segs 留在内存并被后续 project_switch 洗白。 */

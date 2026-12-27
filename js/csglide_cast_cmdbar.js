@@ -192,8 +192,9 @@ export function installCmdBar(ui) {
   function defaultProjectName() {
     const d = new Date();
     const p2 = (n) => String(n).padStart(2, "0");
+    const tag = Math.random().toString(36).slice(2, 5);
     return `未命名片子 ${p2(d.getMonth() + 1)}-${p2(d.getDate())} `
-      + `${p2(d.getHours())}-${p2(d.getMinutes())}`;
+      + `${p2(d.getHours())}-${p2(d.getMinutes())}-${p2(d.getSeconds())}-${tag}`;
   }
 
   /* 片名不再必填 —— 没有就自动起一个，用户随后想改再改。

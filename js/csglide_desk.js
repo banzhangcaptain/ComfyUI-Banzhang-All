@@ -2013,12 +2013,13 @@ app.registerExtension({
         if (d.reason === "project_switch") {
           /* 若切工程前未经 hydrateDesk 灌入（st.project_key 仍属旧工程），先彻底归零再绑新 key，
              封死「不清空内容却改写 project_key 导致旧词被洗白」漏洞。 */
-          if (nextProjKey && st.project_key && !sameProjectKey(st.project_key, nextProjKey)) {
+          const projName = String(d.name || cp.name || "");
+          if (nextProjKey && st.project_key && !sameProjectKey(st.project_key, nextProjKey, projName)) {
             console.warn("[隔离] 切工程检测到未灌库旧文案残留，强制归零:", st.project_key, "→", nextProjKey);
             const keepPresets = st.presets;
             st = blankState();
             st.presets = keepPresets;
-            st.chain.name = String(d.name || cp.name || "");
+            st.chain.name = projName;
             curKey = ""; edSegKey = ""; reconciledKey = ""; edReady = false; edSegDirty = false;
             edGlobal.setText(""); updateGlobalPreview(); setGlobalOpen(false); setSegText("", null, "");
             commit({ persist: false });
@@ -2028,17 +2029,18 @@ app.registerExtension({
           ensureSub();
           if (node.flags?.collapsed) return;
         } else {
-          if (nextProjKey && st.project_key && !sameProjectKey(st.project_key, nextProjKey)) {
+          const projName = String(d.name || cp.name || "");
+          if (nextProjKey && st.project_key && !sameProjectKey(st.project_key, nextProjKey, projName)) {
             console.warn("[隔离] 文案台检测到工程身份变化，自动清空旧工程残留:", st.project_key, "→", nextProjKey);
             const keepPresets = st.presets;
             st = blankState();
             st.presets = keepPresets;
-            st.chain.name = String(d.name || cp.name || "");
+            st.chain.name = projName;
             st.project_key = nextProjKey;
             curKey = ""; edSegKey = ""; reconciledKey = ""; edReady = false; edSegDirty = false;
             edGlobal.setText(""); updateGlobalPreview(); setSegText("", null, "");
             commit({ persist: false });
-          } else if (nextProjKey && !st.project_key) {
+          } else if (nextProjKey && st.project_key !== nextProjKey) {
             st.project_key = nextProjKey;
           }
           if (node.flags?.collapsed) { console.warn("[联动] 文案台跳过: 节点折叠"); return; }

@@ -550,26 +550,83 @@ class _KittyPreviewStream:
         return cleaned
 
 
-_HUD_BLOCK_PREFIX_RE = re.compile(r"^\s*[▀▄█▌▐]{4,}\s*")
+_STRAY_SGR_RE = re.compile(r"^\s*\[(?:\d+;)*\d*m")
+_HUD_BLOCK_PREFIX_RE = re.compile(r"^\s*[▀▄█▌▐]+\s*")
+_HUD_STEP_RE = re.compile(r"^step\s+(\d+/\d+)\b")
+_HUD_LOAD_RE = re.compile(r"\b(\d+)/(\d+)\s+blocks\b")
+_HUD_LOG_INTERVAL = 5.0
 
 
 def _clean_hud_line(line):
-    """剥离 Tela 终端 Sfumato HUD 行首的半块字符画，保留右侧真实状态文本。"""
-    cleaned = _HUD_BLOCK_PREFIX_RE.sub("", line).strip()
+    """剥离 Tela 终端 Sfumato HUD 行首的半块字符画与跨块残留 SGR，保留右侧真实状态文本。"""
+    cleaned = _STRAY_SGR_RE.sub("", line)
+    cleaned = _HUD_BLOCK_PREFIX_RE.sub("", cleaned).strip()
     if not cleaned or not (set(cleaned) - set("▀▄█▌▐░▒▓ ")):
         return ""
     return cleaned
 
 
-class _LiveLog:
-    """读取正在追加的原始输出，保留跨读取边界的 UTF-8 字符、剥离预览流并保留干净短行。"""
+def _hud_slot(line):
+    """识别 Tela 0.1 秒周期刷新的 HUD 行；返回 (槽位, 里程碑, 是否仅变化时输出)。非 HUD 行返回 None。"""
+    if line.startswith("░▒▓█ tela "):
+        return ("tela", line, True)
+    if line.startswith("░▒▓█ loading"):
+        m = _HUD_LOAD_RE.search(line)
+        if m and m.group(1) == m.group(2):
+            return ("loading", f"done:{m.group(1)}/{m.group(2)}", True)
+        if "starting" in line:
+            return ("loading", "starting", True)
+        return ("loading", "running", False)
+    if line.startswith("encode "):
+        return ("progress", "encode", False)
+    m_step = _HUD_STEP_RE.match(line)
+    if m_step:
+        return ("progress", f"step:{m_step.group(1)}", False)
+    if line.startswith("decode "):
+        return ("progress", "decode", False)
+    if line.startswith("vram "):
+        return ("vram", None, False)
+    if line.startswith("compute "):
+        return ("compute", None, False)
+    if line.startswith("→ "):
+        return ("output", None, False)
+    return None
 
-    def __init__(self, label, *, log_file=None, on_preview=None):
+
+class _LiveLog:
+    """读取正在追加的原始输出，保留跨读取边界的 UTF-8 字符、剥离预览流并对 HUD 刷屏降噪。"""
+
+    def __init__(self, label, *, log_file=None, on_preview=None, hud_interval=_HUD_LOG_INTERVAL):
         self.label = label
         self.log_file = log_file
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         self.preview = _KittyPreviewStream(on_preview)
         self.remainder = ""
+        self.hud_interval = float(hud_interval)
+        self._hud_state = {}
+
+    def _should_emit(self, clean_line, now):
+        info = _hud_slot(clean_line)
+        if info is None:
+            return True
+        slot, milestone, on_change_only = info
+        prev = self._hud_state.get(slot)
+        if prev is None:
+            self._hud_state[slot] = (clean_line, milestone, now)
+            return True
+        prev_line, prev_milestone, prev_ts = prev
+        if clean_line == prev_line:
+            return False
+        if milestone is not None and milestone != prev_milestone:
+            self._hud_state[slot] = (clean_line, milestone, now)
+            return True
+        if on_change_only:
+            self._hud_state[slot] = (clean_line, milestone, now)
+            return True
+        if now - prev_ts >= self.hud_interval:
+            self._hud_state[slot] = (clean_line, milestone, now)
+            return True
+        return False
 
     def forward_bytes(self, raw, *, final=False, on_line=None):
         decoded = self.decoder.decode(raw, final=final)
@@ -577,11 +634,14 @@ class _LiveLog:
         text = self.remainder + cleaned
         lines = re.split(r"[\r\n]+", text)
         self.remainder = "" if final else lines.pop()
+        now = time.monotonic()
         emitted = []
         for line in lines:
             clean_line = _clean_hud_line(line)
-            if clean_line:
-                emitted.append(clean_line)
+            if not clean_line:
+                continue
+            emitted.append(clean_line)
+            if self._should_emit(clean_line, now):
                 _console_line(self.label, clean_line)
                 if self.log_file:
                     self.log_file.write(clean_line + "\n")

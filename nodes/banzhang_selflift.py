@@ -2739,6 +2739,7 @@ class BanZhang_H3MemoryOptimizer:
     @classmethod
     def INPUT_TYPES(cls):
         from .banzhang_sla_attention import SLA_PRESETS, SLA_PRESET_OFF
+        from ..core.banzhang_h3_spectral import SPECTRAL_PRESETS, SPECTRAL_PRESET_OFF
         return {
             "required": {
                 "模型": ("MODEL", {
@@ -2796,7 +2797,17 @@ class BanZhang_H3MemoryOptimizer:
                         "内置 H3 SLA 注意力加速（声音已自动全程保护，稳速固定 top-k）：\n"
                         "· 关闭（默认）：不启用稀疏加速\n"
                         "· 稳画质 / 均衡推荐 / 极速：一采 3 步以上提速，≤2 步二采精修自动走完整算不伤画质\n"
-                        "· 全程狂飙：省 90%，2 步也强制加速（仅适合赶时间预览）"
+                        "· 极速+二三采：省 90%，一采首步完整保构图，二三采 2 步全部加速（三采提速推荐）\n"
+                        "· 全程狂飙：省 90%，一二三采全部无首尾保护（仅适合赶时间预览）"
+                    ),
+                }),
+                "频域加速": (list(SPECTRAL_PRESETS.keys()), {
+                    "default": SPECTRAL_PRESET_OFF,
+                    "tooltip": (
+                        "内置 Spectral Tracing（2D-DCT 粗到细频域加速，可与 SLA 叠加）：\n"
+                        "· 关闭（默认）：不启用\n"
+                        "· 稳画质 / 均衡推荐 / 极速含参考图：前段高噪声步降维提速，不跳步、音频 0 损；\n"
+                        "  二三采重绘（降噪<1）与钉帧/首尾帧自动直通完整算。"
                     ),
                 }),
             },
@@ -2808,15 +2819,18 @@ class BanZhang_H3MemoryOptimizer:
 
     def apply(self, 模型, 省显存档位=_MEM_PRESET_OFF,
               前馈分块=None, 分块触发长度=None, 注意力头分组=None,
-              SLA加速档位=None):
+              SLA加速档位=None, 频域加速=None):
         from ..selflift import h3_mem
         from .banzhang_sla_attention import SLA_PRESET_OFF, apply_sla_preset
+        from ..core.banzhang_h3_spectral import SPECTRAL_PRESET_OFF, apply_spectral_preset
 
         前馈分块, 分块触发长度, 注意力头分组 = _resolve_mem_preset(
             省显存档位, 前馈分块, 分块触发长度, 注意力头分组)
         out = h3_mem.apply(模型.clone(), 前馈分块, 分块触发长度, 注意力头分组)
         if SLA加速档位 and SLA加速档位 != SLA_PRESET_OFF:
             out = apply_sla_preset(out, SLA加速档位)
+        if 频域加速 and 频域加速 != SPECTRAL_PRESET_OFF:
+            out = apply_spectral_preset(out, 频域加速)
         return (out,)
 
 

@@ -6,6 +6,7 @@
 #   一行 f-string 让两个节点凭空不见，用户侧报 missing_node_type）。
 #   这里由 __init__.py 单独 try/except 导入，最坏情况只是按钮没反应。
 import asyncio
+import time
 
 from aiohttp import web
 from server import PromptServer
@@ -44,8 +45,30 @@ def _running_count():
         return 0
 
 
+def _reset_comfy_caches(wait_sec=3.0):
+    """触发 ComfyUI 原生 free_memory，清空 PromptExecutor 节点输出缓存。
+
+    只卸模型不清节点输出缓存时，历史节点产出的模型引用与大张量仍钉在 RAM 里，
+    后续 gc / 裁工作集无法把它们还给系统。
+    """
+    try:
+        q = PromptServer.instance.prompt_queue
+        q.set_flag("unload_models", True)
+        q.set_flag("free_memory", True)
+        deadline = time.monotonic() + wait_sec
+        while time.monotonic() < deadline:
+            flags = q.get_flags(reset=False)
+            if not flags.get("free_memory") and not flags.get("unload_models"):
+                # 等主循环跑完 e.reset() 与 gc.collect()
+                time.sleep(0.25)
+                break
+            time.sleep(0.05)
+    except Exception as e:
+        print(f"[班长全家桶] ⚠️ 清空 ComfyUI 节点缓存失败（继续深度清理）: {e}")
+
+
 def _clean():
-    """一次清到底：节点缓存 → 模型 → 显存碎片 → 进程内存（裁工作集）。
+    """一次清到底：ComfyUI 节点输出缓存 → 本包缓存 → 模型 → 显存碎片 → 锁页与进程内存。
 
     全部交给 banzhang_vram_cleaner.执行深度清理 —— 它和「🧹 全能系统净化」节点
     共用同一套实现。两处各写一套必然漂移（VBAR 深度回收那段漏一次就少收几 GB）。
@@ -53,9 +76,16 @@ def _clean():
     惰性导入：cleaner 是本包最重的模块之一（aimdo / VBAR），只在用户第一次
     点按钮时才付这份 import 代价。
     """
+    _reset_comfy_caches()
+
     from .nodes.banzhang_vram_cleaner import 执行深度清理
 
-    执行深度清理(卸载模型=True, 清理缓存=True, 裁工作集_=True)
+    _, _, 内存前, 内存后 = 执行深度清理(卸载模型=True, 清理缓存=True, 裁工作集_=True)
+    if 内存前 > 0 and 内存后 > 0:
+        gb = 1024 ** 3
+        print(
+            f"[班长全家桶] 🧹 顶栏全卸载完成 | 进程内存 {内存前 / gb:.2f} → {内存后 / gb:.2f} GB"
+        )
 
 
 @PromptServer.instance.routes.post("/banzhang/purge")

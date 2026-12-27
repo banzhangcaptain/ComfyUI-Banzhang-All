@@ -228,8 +228,32 @@ def _first_stage_signature(graph, source, name, cid):
                                  first_stage_external_inputs(cls, inputs, name, cid))
 
 
-def check_first_stage_archive(graph, source):
-    """返回选中版本是否由当前一采输入生成，同时返回归档可核对的指纹。"""
+def _pick_existing_s1_take(chain, name, cid, meta):
+    """手动关闭一采时，优先取当前选中版本的 s1 档；若当前版本缺 s1 档，倒序找最近一个有 s1 档的版本。"""
+    take = int((meta or {}).get("current_take") or 0)
+    if take >= 1:
+        if chain.imported_take_film(name, cid, take, meta=meta):
+            return take, True
+        if os.path.isfile(chain.clip_cont(name, cid, take, "s1")):
+            return take, False
+    takes = [int(t) for t in ((meta or {}).get("takes") or []) if isinstance(t, int) and t >= 1]
+    for cand in reversed(takes):
+        if cand == take:
+            continue
+        if chain.imported_take_film(name, cid, cand, meta=meta):
+            return cand, True
+        if os.path.isfile(chain.clip_cont(name, cid, cand, "s1")):
+            return cand, False
+    return 0, False
+
+
+def check_first_stage_archive(graph, source, *, allow_unverified=False):
+    """返回选中版本是否由当前一采输入生成，同时返回归档可核对的指纹。
+
+    当 allow_unverified=True（用户在拓扑图手动关闭了一采）时：
+    只要当前段存在可用的一采潜空间档（或导入原片），就直接放行并绑定到该 take，
+    不再因一采随机种子变化、上游微调、缺少指纹或静音前模式缺失而阻断二采/三采/超分。
+    """
     from . import csglide_chain as chain
     from .core.csglide_ticket import TicketError, resolve_clip_id
 
@@ -239,8 +263,16 @@ def check_first_stage_archive(graph, source):
         raise TicketError("一采核验缺少执行图或段身份")
     name = str(identity.get("name") or "")
     cid = resolve_clip_id(name, identity.get("clip"), identity.get("shot"), chain.film_summary) if name else ""
-    signature = _first_stage_signature(graph, source, name, cid)
-    result = {"digest": signature["digest"], "take": None, "changed": []}
+    signature = None
+    if source is not None:
+        try:
+            signature = _first_stage_signature(graph, source, name, cid)
+        except TicketError:
+            if not allow_unverified:
+                raise
+    elif not allow_unverified:
+        raise TicketError("无法确认一采潜空间的真实出处")
+    result = {"digest": (signature or {}).get("digest") or "", "take": None, "changed": []}
     meta = (chain.load_clip(name, cid) or {}) if name and cid else {}
     take = int(meta.get("current_take") or 0)
     record = (meta.get("take_params") or {}).get(str(take)) or {}
@@ -248,6 +280,18 @@ def check_first_stage_archive(graph, source):
     # 由导演台本段读档口按内容指纹用 VAE+AudioVAE 现编并缓存后喂给二采。
     if take >= 1 and name and cid and chain.imported_take_film(name, cid, take, meta=meta):
         return dict(result, take=take, facefix_batches=record.get("facefix_batches") or {}, imported_source=True)
+    if allow_unverified:
+        picked, is_imp = _pick_existing_s1_take(chain, name, cid, meta) if (name and cid) else (0, False)
+        if picked >= 1:
+            prec = (meta.get("take_params") or {}).get(str(picked)) or {}
+            saved_digest = str((prec.get("first_stage_signature") or {}).get("digest") or "")
+            out = dict(result, take=picked, facefix_batches=prec.get("facefix_batches") or {}, manual_reuse=True)
+            if not out["digest"] and saved_digest:
+                out["digest"] = saved_digest
+            if is_imp:
+                out["imported_source"] = True
+            return out
+        return dict(result, reason="当前段还没有一采潜空间档")
     if take < 1 or not os.path.isfile(chain.clip_cont(name, cid, take, "s1")):
         return dict(result, reason="当前版本没有一采潜空间")
     saved = record.get("first_stage_signature") or {}

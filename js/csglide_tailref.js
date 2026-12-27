@@ -1190,10 +1190,11 @@ function buildPanel(node) {
       resetForProject(nextKey, d.name || cp?.name || "");
       return;
     }
-    if (nextKey && st.project_key && !sameProjectKey(st.project_key, nextKey)) {
+    const projName = String(d.name || cp?.name || "");
+    if (nextKey && st.project_key && !sameProjectKey(st.project_key, nextKey, projName)) {
       console.warn("[隔离] 参照图替换检测到工程身份变化，已清空旧工程视频与替换记录:", st.project_key, "→", nextKey);
-      resetForProject(nextKey, d.name || cp?.name || "");
-    } else if (nextKey && !st.project_key) {
+      resetForProject(nextKey, projName);
+    } else if (nextKey && st.project_key !== nextKey) {
       st.project_key = nextKey;
     }
   });

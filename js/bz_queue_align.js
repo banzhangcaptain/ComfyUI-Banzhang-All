@@ -285,106 +285,118 @@ function snapshotsOf(workflow) {
     clip: String((h3.chain || {}).clip || "") };
 }
 
-async function probeFirstStage(output, snapshot, first, director, graph) {
-  const members = new Set(first.members.map(String));
-  const sources = new Map();
-  const incoming = new Map();
-  for (const edge of snapshot.edges) {
-    if (!incoming.has(edge.to)) incoming.set(edge.to, []);
-    incoming.get(edge.to).push(edge);
-    if (members.has(edge.from) && members.has(edge.to) && edge.type === "LATENT"
-      && snapshot.nodes[edge.to]?.class_type === "BanZhang_H3VAEDecodeFast" && edge.name === "潜空间") {
-      sources.set(edge.from + ":" + edge.slot, [edge.from, edge.slot]);
+async function probeFirstStage(output, snapshot, first, director, graph, options = {}) {
+  const allowUnverified = !!options.allowUnverified;
+  const directorId = String(director.id);
+  let source = null;
+  let subset = null;
+  try {
+    const members = new Set(first.members.map(String));
+    const sources = new Map();
+    const incoming = new Map();
+    for (const edge of snapshot.edges) {
+      if (!incoming.has(edge.to)) incoming.set(edge.to, []);
+      incoming.get(edge.to).push(edge);
+      if (members.has(edge.from) && members.has(edge.to) && edge.type === "LATENT"
+        && snapshot.nodes[edge.to]?.class_type === "BanZhang_H3VAEDecodeFast" && edge.name === "潜空间") {
+        sources.set(edge.from + ":" + edge.slot, [edge.from, edge.slot]);
+      }
     }
-  }
-  if (sources.size !== 1) throw new Error("无法唯一确认一采潜空间的来源");
-  const [rawSource] = sources.values();
-  const graphNodes = new Map((graph._nodes || graph.nodes || []).map((node) => [String(node.id), node]));
-  const restoredModes = director.properties?.bzMuteOrig || {};
-  // 按 ComfyUI 原生规则穿透旁路（Bypass, mode === 4）节点，兼容组内原本就旁路或组外旁路以及连续串联。
-  function resolveUpstream(fromId, fromSlot) {
-    let curId = String(fromId);
-    let curSlot = fromSlot;
-    const seen = new Set();
-    while (curId && !seen.has(curId)) {
-      if (output[curId]) return [curId, curSlot];
-      const node = graphNodes.get(curId);
-      if (!node) return [curId, curSlot];
-      const effectiveMode = (members.has(curId) && restoredModes[curId] !== undefined)
-        ? restoredModes[curId] : node.mode;
-      if (effectiveMode !== 4) return [curId, curSlot];
-      seen.add(curId);
-      const outType = node.outputs?.[curSlot]?.type
-        ?? snapshot.nodes[curId]?.outputs?.[curSlot]?.type ?? "*";
-      const inEdges = incoming.get(curId) || [];
-      let matched = null;
-      if (Array.isArray(node.inputs) && node.inputs.length) {
-        const edgeByName = new Map(inEdges.map((e) => [e.name, e]));
-        for (const inp of node.inputs) {
-          const cand = edgeByName.get(inp.name);
-          if (!cand) continue;
-          const inType = inp.type ?? cand.type ?? "*";
-          if (inType === outType || inType === "*" || outType === "*") {
-            matched = cand;
-            break;
+    if (sources.size !== 1) throw new Error("无法唯一确认一采潜空间的来源");
+    const [rawSource] = sources.values();
+    const graphNodes = new Map((graph._nodes || graph.nodes || []).map((node) => [String(node.id), node]));
+    const restoredModes = director.properties?.bzMuteOrig || {};
+    // 按 ComfyUI 原生规则穿透旁路（Bypass, mode === 4）节点，兼容组内原本就旁路或组外旁路以及连续串联。
+    function resolveUpstream(fromId, fromSlot) {
+      let curId = String(fromId);
+      let curSlot = fromSlot;
+      const seen = new Set();
+      while (curId && !seen.has(curId)) {
+        if (output[curId]) return [curId, curSlot];
+        const node = graphNodes.get(curId);
+        if (!node) return [curId, curSlot];
+        const effectiveMode = (members.has(curId) && restoredModes[curId] !== undefined)
+          ? restoredModes[curId] : node.mode;
+        if (effectiveMode !== 4) return [curId, curSlot];
+        seen.add(curId);
+        const outType = node.outputs?.[curSlot]?.type
+          ?? snapshot.nodes[curId]?.outputs?.[curSlot]?.type ?? "*";
+        const inEdges = incoming.get(curId) || [];
+        let matched = null;
+        if (Array.isArray(node.inputs) && node.inputs.length) {
+          const edgeByName = new Map(inEdges.map((e) => [e.name, e]));
+          for (const inp of node.inputs) {
+            const cand = edgeByName.get(inp.name);
+            if (!cand) continue;
+            const inType = inp.type ?? cand.type ?? "*";
+            if (inType === outType || inType === "*" || outType === "*") {
+              matched = cand;
+              break;
+            }
           }
         }
+        if (!matched) {
+          matched = inEdges.find((e) => {
+            const inType = e.type ?? "*";
+            return inType === outType || inType === "*" || outType === "*";
+          }) || null;
+        }
+        if (!matched) return null;
+        curId = String(matched.from);
+        curSlot = matched.slot;
       }
-      if (!matched) {
-        matched = inEdges.find((e) => {
-          const inType = e.type ?? "*";
-          return inType === outType || inType === "*" || outType === "*";
-        }) || null;
-      }
-      if (!matched) return null;
-      curId = String(matched.from);
-      curSlot = matched.slot;
+      return null;
     }
-    return null;
-  }
-  const source = resolveUpstream(rawSource[0], rawSource[1]);
-  if (!source) throw new Error("无法唯一确认一采潜空间的来源");
-  const subset = Object.create(null);
-  const check = [source[0], String(director.id)];
-  while (check.length) {
-    const id = check.pop();
-    if (subset[id]) continue;
-    let spec = output[id];
-    if (!spec) {
-      const node = graphNodes.get(id);
-      // 仅还原用于核验的提交数据，画布的运行模式和节点值始终保持原状。
-      if (!members.has(id) || !node || restoredModes[id] !== 0
-        || node.isVirtualNode || node.isSubgraphNode?.() || node.getInnerNodes) {
-        throw new Error("无法核验关闭或旁路的一采上游节点 #" + id);
+    source = resolveUpstream(rawSource[0], rawSource[1]);
+    if (!source) throw new Error("无法唯一确认一采潜空间的来源");
+    subset = Object.create(null);
+    const check = [source[0], directorId];
+    while (check.length) {
+      const id = check.pop();
+      if (subset[id]) continue;
+      let spec = output[id];
+      if (!spec) {
+        const node = graphNodes.get(id);
+        // 仅还原用于核验的提交数据，画布的运行模式和节点值始终保持原状。
+        if (!members.has(id) || !node || restoredModes[id] !== 0
+          || node.isVirtualNode || node.isSubgraphNode?.() || node.getInnerNodes) {
+          throw new Error("无法核验关闭或旁路的一采上游节点 #" + id);
+        }
+        const inputs = {};
+        for (const [index, widget] of (node.widgets || []).entries()) {
+          if (!widget.name || widget.options?.serialize === false) continue;
+          const value = widget.serializeValue ? await widget.serializeValue(node, index) : widget.value;
+          inputs[widget.name] = Array.isArray(value) ? { __value__: value } : value;
+        }
+        for (const edge of incoming.get(id) || []) {
+          const resolved = resolveUpstream(edge.from, edge.slot);
+          if (resolved) inputs[edge.name] = resolved;
+        }
+        spec = { class_type: node.comfyClass || node.type, inputs };
       }
-      const inputs = {};
-      for (const [index, widget] of (node.widgets || []).entries()) {
-        if (!widget.name || widget.options?.serialize === false) continue;
-        const value = widget.serializeValue ? await widget.serializeValue(node, index) : widget.value;
-        inputs[widget.name] = Array.isArray(value) ? { __value__: value } : value;
+      subset[id] = spec;
+      for (const value of Object.values(spec.inputs || {})) {
+        if (Array.isArray(value) && value.length === 2 && typeof value[0] === "string" && Number.isInteger(value[1])) {
+          check.push(value[0]);
+        }
       }
-      for (const edge of incoming.get(id) || []) {
-        const resolved = resolveUpstream(edge.from, edge.slot);
-        if (resolved) inputs[edge.name] = resolved;
-      }
-      spec = { class_type: node.comfyClass || node.type, inputs };
     }
-    subset[id] = spec;
-    for (const value of Object.values(spec.inputs || {})) {
-      if (Array.isArray(value) && value.length === 2 && typeof value[0] === "string" && Number.isInteger(value[1])) {
-        check.push(value[0]);
-      }
-    }
+  } catch (err) {
+    if (!allowUnverified) throw err;
+    // 用户在拓扑图手动关闭了一采：即使一采节点曾被手动静音或缺少 bzMuteOrig，
+    // 仍只携导演台身份向后端查询本段已有的一采潜空间档，不因无法还原一采图而硬拦。
+    source = null;
+    subset = output[directorId] ? { [directorId]: output[directorId] } : {};
   }
   const response = await api.fetchApi("/cglide/chain/first_stage_check", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ output: subset, source }),
+    body: JSON.stringify({ output: subset, source, allow_unverified: allowUnverified }),
   });
   if (response.status === 404 || response.status === 405) {
     throw new Error("后端还未加载一采指纹核验，请重启 ComfyUI");
   }
   const result = await response.json().catch(() => ({}));
-  if (!response.ok || result.error || !result.digest) {
+  if (!response.ok || result.error || (!allowUnverified && !result.digest)) {
     throw new Error(result.error || "一采输入校验未返回有效结果");
   }
   return result;
@@ -635,7 +647,9 @@ function install() {
           if (filmSecond && (!first || !second || enabled.length !== 1 || enabled[0] !== second.id)) {
             throw new Error("整片二采的阶段拓扑已变化，请重新开始");
           }
-          const reusesFirst = (!batchPrompt || filmSecond) && first && second && enabled.includes(second.id)
+          const firstEnabled = !!(first && enabled.includes(first.id));
+          // 只要用户手动关闭了一采并启用了二采，单段与「全部渲染」统一复用各段已有的一采潜空间并绑定同一 take。
+          const reusesFirst = (!batchPrompt || filmSecond || !firstEnabled) && first && second && enabled.includes(second.id)
             && (!requested || !requested.some((id) => firstMembers.has(id)) && requested.some((id) => secondMembers.has(id)));
           let firstTake = null;
           let reusedFaceMembers = [];
@@ -648,6 +662,7 @@ function install() {
           const cast = workflow.output[String(cnode.id)];
           const data = JSON.parse(cast.inputs.h3_data || "{}");
           delete data.resume_first_take;
+          delete data.resume_first_manual;
           delete data.resume_face_batch;
           delete data.first_input_digest;
           const faceSpecs = (faceGroup?.members || []).map(String)
@@ -671,12 +686,12 @@ function install() {
             const sha = await crypto.subtle.digest("SHA-256", encoded);
             data.facefix_settings = Array.from(new Uint8Array(sha), (byte) => byte.toString(16).padStart(2, "0")).join("");
           }
-          if (reusesFirst || first && enabled.includes(first.id)) {
-            const firstEnabled = enabled.includes(first.id);
+          if (reusesFirst || firstEnabled) {
+            const allowUnverified = !firstEnabled && reusesFirst && !filmSecond;
             let probe;
             try {
-              probe = await probeFirstStage(workflow.output, snapshot, first, cnode, app.graph);
-              data.first_input_digest = probe.digest;
+              probe = await probeFirstStage(workflow.output, snapshot, first, cnode, app.graph, { allowUnverified });
+              if (probe.digest) data.first_input_digest = probe.digest;
             } catch (error) {
               if (!firstEnabled && reusesFirst) throw new Error(error.message + "，请启用一采后重新运行");
               console.warn("[班长·一采核验] 未取得可复用凭据，本次执行一采：" + error.message);
@@ -684,6 +699,7 @@ function install() {
             if (reusesFirst && probe?.take) {
               firstTake = probe.take;
               data.resume_first_take = firstTake;
+              if (probe.manual_reuse) data.resume_first_manual = true;
               const faceIds = (faceGroup?.members || []).map(String);
               if (filmSecond) {
                 const faceSources = snapshot.edges.filter((edge) => edge.type === "LATENT"

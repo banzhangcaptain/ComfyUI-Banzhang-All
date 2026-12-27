@@ -23,19 +23,20 @@ import logging
 
 log = logging.getLogger("BanzhangSLA")
 
-# 傻瓜式预设档位：(省计算比例, 开头完整比例/步数, 末尾精修比例/步数, 稳速固定top-k, 触发加速最少步数)
+# 傻瓜式预设档位：(省计算比例, 开头完整比例/步数, 末尾精修比例/步数, 稳速固定top-k, 触发加速最少步数, 仅当总步数>=N时保留首尾完整步)
 # · 音频保护与计算块大小(64)全部内置锁定为最优值，不再暴露给用户防误操作。
 # · 开头/末尾采用总步数比例（0.20 = 前 20%、0.10 = 后 10%，至少 1 步），
 #   自动适配 4 步 / 6 步 / 8 步 / 20 步等任意步数，无需手调。
-# · 除「全程狂飙」外，其余档位在总步数 <= 2（如 2 步二采精修）时自动走完整算，
-#   确保即使挂在总线上也不会误伤二采画质。
+# · 除「极速+二三采」「全程狂飙」外，其余档位在总步数 <= 2（如 2 步二采精修）时自动走完整算，
+#   确保即使挂在总线上也不会误伤二采画质；「极速+二三采」保留一采首步保构图，同时放行 2 步二三采全加速。
 SLA_PRESET_OFF = "🚫 关闭（不加速）"
 _PRESETS = {
-    SLA_PRESET_OFF: (0.0, 0, 0, False, 0),
-    "🛡️ 稳画质（省80%·首尾精修）": (0.80, 0.20, 0.10, True, 3),
-    "⚖️ 均衡推荐（省85%·稳速）": (0.85, 0.20, 0, True, 3),
-    "⚡ 极速（省90%·稳速）": (0.90, 0.20, 0, True, 3),
-    "🚀 全程狂飙（省90%·无首尾保护）": (0.90, 0, 0, True, 0),
+    SLA_PRESET_OFF: (0.0, 0, 0, False, 0, 0),
+    "🛡️ 稳画质（省80%·首尾精修）": (0.80, 0.20, 0.10, True, 3, 0),
+    "⚖️ 均衡推荐（省85%·稳速）": (0.85, 0.20, 0, True, 3, 0),
+    "⚡ 极速（省90%·稳速）": (0.90, 0.20, 0, True, 3, 0),
+    "⚡ 极速+二三采": (0.90, 0.20, 0, True, 0, 3),
+    "🚀 全程狂飙（省90%·无首尾保护）": (0.90, 0, 0, True, 0, 0),
 }
 SLA_PRESETS = _PRESETS
 _DEFAULT_PRESET = "⚖️ 均衡推荐（省85%·稳速）"
@@ -389,9 +390,12 @@ def _apply_spark_preset(model, preset_name):
 
 def apply_sla_preset(model, preset_name=_DEFAULT_PRESET):
     """按原有预设给 H3 模型挂上 SLA 加速。"""
-    sparsity, first_steps, last_steps, fixed_topk, min_steps = _PRESETS.get(
-        preset_name, _PRESETS[_DEFAULT_PRESET]
-    )
+    cfg = _PRESETS.get(preset_name, _PRESETS[_DEFAULT_PRESET])
+    if len(cfg) >= 6:
+        sparsity, first_steps, last_steps, fixed_topk, min_steps, dense_ge = cfg[:6]
+    else:
+        sparsity, first_steps, last_steps, fixed_topk, min_steps = cfg[:5]
+        dense_ge = 0
     if sparsity <= 0.0:
         log.info("[班长SLA] 当前档位「%s」，跳过加速（原速完整算）", preset_name)
         return model
@@ -406,10 +410,11 @@ def apply_sla_preset(model, preset_name=_DEFAULT_PRESET):
             min_seq_len=0,
             dense_first_steps=first_steps,
             dense_last_steps=last_steps,
-            protect_audio=True,          # 音频始终强制保护
+            protect_audio=True,               # 音频始终强制保护
             protect_cap=0,
-            fixed_topk=fixed_topk,       # 稳速固定 top-k，告别时快时慢
-            min_steps_to_accel=min_steps, # 2步及以下二采精修自动跳过保画质
+            fixed_topk=fixed_topk,            # 稳速固定 top-k，告别时快时慢
+            min_steps_to_accel=min_steps,     # 2步及以下二采精修自动跳过保画质
+            dense_only_when_steps_ge=dense_ge, # 仅在≥N步（一采）保留首尾完整步，≤2步二三采全加速
         )
     except Exception as exc:
         log.warning(
@@ -451,7 +456,8 @@ class BanZhang_SLABlockSparseAttention:
                             "· 稳画质：省 80%，开头+结尾完整算，最保细节（≤2步自动跳过）\n"
                             "· 均衡推荐（默认）：省 85%，第 1 步完整保构图（≤2步自动跳过）\n"
                             "· 极速：省 90%，第 1 步完整保构图，对齐官方加速档（≤2步自动跳过）\n"
-                            "· 全程狂飙：省 90%，从头加速到尾，2步也强行加速"
+                            "· 极速+二三采：省 90%，一采首步完整保构图，二三采 2 步全部加速（推荐三采提速）\n"
+                            "· 全程狂飙：省 90%，从头加速到尾，一二三采全部无首尾保护"
                         ),
                     },
                 ),

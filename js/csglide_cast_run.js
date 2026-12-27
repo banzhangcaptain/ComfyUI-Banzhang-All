@@ -529,12 +529,15 @@ export function installRun(ui) {
     const name = (ui.castName && ui.castName()) || "";
     if (!name) return "还没填工程名 —— 档案按工程名建目录，先在工程面板填名字";
     let ids;
+    let clipsById = new Map();
     try {
       const res = await api.fetchApi("/cglide/chain/summary?name="
         + encodeURIComponent(name));
       const d = await res.json().catch(() => ({}));
       if (d && d.error) return "读不到段落档案：" + d.error;
-      ids = new Set(((d && d.clips) || []).map((c) => String((c && c.id) || "")));
+      const list = (d && d.clips) || [];
+      ids = new Set(list.map((c) => String((c && c.id) || "")));
+      clipsById = new Map(list.map((c) => [String((c && c.id) || ""), c]));
     } catch (e) {
       return "档案服务没应答（ComfyUI 刚重启？稍等几秒再点）";
     }
@@ -550,6 +553,32 @@ export function installRun(ui) {
     if (lost.length) {
       return `这些段还没绑进档案：${lost.join("、")} —— 把这些段删掉重新添加`
         + `（会自动绑进档案），然后再渲染（本轮没有开跑，不白烧 GPU）`;
+    }
+    /* 若拓扑图已关闭一采并开启二采，提前检查队列中是否每段都至少有过一采版本或导入原片，
+       缺档直接点名拦下，避免跑到中间才报错。 */
+    const topo = ui.node?.bzStageDetected;
+    if (topo && topo.mode === "group") {
+      const on = enabledStages(ui.node);
+      const firstStg = (topo.stages || []).find((s) => s.kind === "latent" && s.order === 1);
+      const secondStg = (topo.stages || []).find((s) => s.kind === "latent" && s.order === 2);
+      const firstOn = !!(firstStg && on.some((s) => s.id === firstStg.id));
+      const secondOn = !!(secondStg && on.some((s) => s.id === secondStg.id));
+      if (!firstOn && secondOn) {
+        const missingS1 = [];
+        for (const i of queue) {
+          const sh = p.shots[i];
+          const meta = sh && sh.clip ? clipsById.get(String(sh.clip)) : null;
+          const takes = Array.isArray(meta?.takes) ? meta.takes : [];
+          const hasTake = Number(meta?.current_take || 0) >= 1 || takes.length > 0;
+          const isImported = meta?.source === "imported";
+          if (!hasTake && !isImported) {
+            missingS1.push(ui.shotLabel ? ui.shotLabel(sh, i) : `第 ${i + 1} 段`);
+          }
+        }
+        if (missingS1.length) {
+          return `拓扑图已关闭一采，但以下分段还没有一采档：${missingS1.join("、")} —— 请先启用一采跑完这些段，再关闭一采运行后续阶段`;
+        }
+      }
     }
     /* 20261111 阶段 1：存档节点已删除，写盘/阶段判定/认片全在 🎬 H3 VAE 快速解码里。
        一采/二采各挂一个是正常拓扑，只要求「至少一个」。 */
@@ -688,6 +717,9 @@ export function installRun(ui) {
     let facefixBatch = null;
     const topology = ui.node?.bzStageDetected;
     const onStages = enabledStages(ui.node);
+    const firstStage = topology?.mode === "group"
+      ? (topology.stages || []).find((stage) => stage.kind === "latent" && stage.order === 1) : null;
+    const skipFirstBatch = !filmSecondStage && !!firstStage && !onStages.some((stage) => stage.id === firstStage.id);
     const offPosts = disabledPostGroups(ui.node).map((group) => group.id);
     const enabledGroups = [...onStages, ...(topology?.observers || []).filter((group) => !offPosts.includes(group.id))];
     const faceNodes = (app.graph?._nodes || []).filter((node) => node.comfyClass === "BanZhang_FaceFixStudio"
@@ -743,7 +775,7 @@ export function installRun(ui) {
        本轮按渲染按钮旁**当前显示的那一组**统一跑，写进本轮各段并明确说一声
        —— 想各段不同就逐段切过去设（20261026 起不再存「全部渲染前」快照，改错了要手动改回）。
        20261026：重抽档位（redo_mode）已删除，不再统一写它。 */
-    if (!filmSecondStage && queue.length > 1 && ui.st) {
+    if (!filmSecondStage && !skipFirstBatch && queue.length > 1 && ui.st) {
       const runHead = Math.max(0, Math.min(4096, Math.round(Number(ui.st.pin_head) || 0)));
       const runTail = Math.max(0, Math.min(4096, Math.round(Number(ui.st.pin_tail) || 0)));
       let n = 0;
@@ -776,7 +808,7 @@ export function installRun(ui) {
     ui._bzRunPreparing = false;
     ui.run = { driver: true, ctx: RUN_CTX, sig: projSig(), startedAt: Date.now(),
             cancel: false, queue, mode, scope, startIdx, skipped,
-            stageSignature, facefixBatch, filmSecondStage,
+            stageSignature, facefixBatch, filmSecondStage, skipFirstBatch,
             i: queue[0], k: 0, total: queue.length,
             pid: null, note: "", made: [], partials: [], failed: [] };
     try {
@@ -838,7 +870,7 @@ export function installRun(ui) {
     const linked = _contN > 0
       && !(i > 0 && (p.shots[i].link === false || _unlinked));
 
-    if (linked && i > 0 && mode === "continue") {
+    if (linked && i > 0 && mode === "continue" && !ui.run.skipFirstBatch) {
       if (previousFailed) throw new Error("前一段本轮失败，不能使用更早的段或旧档接续");
       /* previous 为空只在「重拍单段」时出现（前序段没在本轮跑过）：
          先回中央档案补它的续拍存档，补不到再报错。 */

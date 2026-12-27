@@ -81,6 +81,15 @@ Three ready-to-use workflows live in [`workflows/`](workflows/) — download a J
 
 ## Changelog
 
+### v2.2.9 — 2026-12-27
+
+- New: **H3 Spectral Tracing** — 2D-DCT coarse-to-fine frequency acceleration with zero audio drift and automatic passthrough for redraws, masks, first/last frames and ControlNet.
+- New: **LiveVAE streaming video VAE** (H3 / Wan2.2) — Windows zero-compile adaptive backend, up to 6.5× faster encoding and 1.5–3.1× faster decoding, plus O(1) FrameSink streaming into video combine and RelayVSR.
+- Updated: **UltraVSR / ReCaVSR** — VueNodes 2.0 compatible panel, built-in Wan VAE picker, pure-GPU spatial tiling + temporal streaming, WDDM-safe VRAM budget, sharpness control and white/dark themes.
+- Updated: **Omni Model Loader** — fully automatic VRAM guard, GGUF routing, unused-slot skipping, model merging and dedicated 3-port Checkpoint outputs.
+- Added: **SLA "Ultra + Pass 2/3" preset** — keeps first-step composition on pass 1 and accelerates all steps on short pass 2/3; restored H3 memory optimizer to the 12-09 version and reverted the MagCache experiment.
+- Updated: standard three-pass workflow to the 1224 version.
+
 ### v2.2.8 — 2026-12-24
 
 - Rebuilt: **Banzhang video loader (BZ_RippleClip)** — dual-theme white-porcelain / dark-room layout, fast keyframe thumbnail seeking, streaming waveform decoding and isolated thread pools with generation-cancel tokens to fix timeouts on long videos.
@@ -328,6 +337,15 @@ Please open a GitHub Issue and include your ComfyUI version plus the last lines 
 [`workflows/`](workflows/) 目录提供三个成品工作流，下载 JSON 直接拖进 ComfyUI 即可使用：标准三采、Tela 三采引擎、ACE Music 一键流。
 
 ## 更新日志
+
+### v2.2.9 — 2026-12-27
+
+- 新增：**H3 频域加速（Spectral）** —— 2D-DCT 由粗到细正交频域采样，音频零偏移，重绘／遮罩／首尾帧／ControlNet 自动安全直通。
+- 新增：**LiveVAE 流式视频 VAE（H3 / Wan2.2）** —— Windows 零编译自适应后端，编码最高提速 6.5×、解码 1.5–3.1×，并打通 O(1) 常量内存帧流直出视频合并与 RelayVSR。
+- 更新：**终极流式超分 UltraVSR / ReCaVSR** —— VueNodes 2.0 适配、内置 Wan VAE 选择、纯 GPU 空间分块＋时间分块流式、WDDM 显存安全预算、细节锐度控制与白瓷／暗室双主题。
+- 更新：**万能模型中枢** —— 全自动防爆显存、GGUF 路由、未连线槽位跳过、模型融合与 Checkpoint 独立三输出口。
+- 新增：**SLA「⚡ 极速+二三采」档位** —— 一采首步保构图、二三采全步加速；「💾 H3 显存优化」还原至 12-09 版本，MagCache 实验已完整撤回。
+- 更新：标准三采工作流至 1224 版。
 
 ### v2.2.8 — 2026-12-24
 

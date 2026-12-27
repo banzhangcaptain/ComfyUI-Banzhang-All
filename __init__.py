@@ -718,6 +718,17 @@ except Exception as e:
     traceback.print_exc()   # 只打一行的话用户永远查不出是缺哪个依赖
     RelayVSR_Cls, RelayVSR_Names = {}, {}
 
+# 46b. 终极流式超分（RelayVSR × ReCaVSR 一体化超级节点，方案 A 单栏胶囊流面板）
+try:
+    from .nodes import banzhang_ultravsr
+    UltraVSR_Cls = getattr(banzhang_ultravsr, 'NODE_CLASS_MAPPINGS', {})
+    UltraVSR_Names = getattr(banzhang_ultravsr, 'NODE_DISPLAY_NAME_MAPPINGS', {})
+except Exception as e:
+    import traceback
+    print(f"⚠️ [班长全家桶] 终极流式超分节点加载失败: {e}")
+    traceback.print_exc()
+    UltraVSR_Cls, UltraVSR_Names = {}, {}
+
 # 47. 已注销节点的兼容别名（只让老工作流/模板能打开，不恢复旧功能）
 try:
     from .nodes import banzhang_compat_aliases
@@ -777,6 +788,7 @@ NODE_CLASS_MAPPINGS = {
     **H3VAEDec_Cls,
     **FlashVSR_Cls,
     **RelayVSR_Cls,
+    **UltraVSR_Cls,
     **Compat_Cls,
     **DLSS5FG_Cls,
     **HiresUp_Cls,
@@ -841,6 +853,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     **H3VAEDec_Names,
     **FlashVSR_Names,
     **RelayVSR_Names,
+    **UltraVSR_Names,
     **Compat_Names,
     **DLSS5FG_Names,
     **HiresUp_Names,
@@ -906,6 +919,14 @@ try:
     NODE_DISPLAY_NAME_MAPPINGS.update(_H3Dial.NODE_DISPLAY_NAME_MAPPINGS)
 except Exception as e:
     print(f"⚠️ [班长全家桶] H3 风格旋钮加载失败: {e}")
+
+# H3 频域加速（Spectral Tracing 2D-DCT 粗到细采样加速）
+try:
+    from .nodes import banzhang_h3_spectral as _H3Spectral
+    NODE_CLASS_MAPPINGS.update(_H3Spectral.NODE_CLASS_MAPPINGS)
+    NODE_DISPLAY_NAME_MAPPINGS.update(_H3Spectral.NODE_DISPLAY_NAME_MAPPINGS)
+except Exception as e:
+    print(f"⚠️ [班长全家桶] H3 频域加速节点加载失败: {e}")
 
 # ==============================================================================
 # Web 前端目录配置
@@ -1202,6 +1223,14 @@ try:
     NODE_DISPLAY_NAME_MAPPINGS.update(banzhang_rtx_pipeline.NODE_DISPLAY_NAME_MAPPINGS)
 except Exception as e:
     print(f"⚠️ [班长全家桶] RTX 多级精修节点加载失败: {e}")
+
+# 60. ⚡ LiveVAE 流式视频 VAE 加载器（MiniMax-H3 / Wan2.2，NATTEN/Triton/PyTorch 三层自适应）
+try:
+    from .nodes import banzhang_livevae_loader
+    NODE_CLASS_MAPPINGS.update(banzhang_livevae_loader.NODE_CLASS_MAPPINGS)
+    NODE_DISPLAY_NAME_MAPPINGS.update(banzhang_livevae_loader.NODE_DISPLAY_NAME_MAPPINGS)
+except Exception as e:
+    print(f"⚠️ [班长全家桶] LiveVAE 流式加载器节点加载失败: {e}")
 
 print("=" * 60)
 print("🚀 所有节点已准备就绪！开始创作吧！")

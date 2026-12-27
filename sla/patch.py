@@ -650,7 +650,8 @@ def _fmt_dense_spec(spec):
 
 
 def _make_wrapper(state, sparsity_ratio, blkq, blkk, min_seq_len,
-                  dense_first_steps, dense_last_steps, min_steps_to_accel=0):
+                  dense_first_steps, dense_last_steps, min_steps_to_accel=0,
+                  dense_only_when_steps_ge=0):
     """DIFFUSION_MODEL wrapper: per-step state, and the end-of-run summary.
 
     Registered once and then reused -- ComfyUI caches node outputs, so this
@@ -730,6 +731,12 @@ def _make_wrapper(state, sparsity_ratio, blkq, blkk, min_seq_len,
             state["eff_first"], state["eff_last"] = n_steps, 0
             state["n_steps"] = n_steps
             to["_h3sla_dense"] = True
+        elif dense_only_when_steps_ge > 0 and n_steps < dense_only_when_steps_ge:
+            # 1~2 步二采/三采重绘不套首尾完整步，全步直接加速；
+            # ≥3 步的一采仍走下面分支保留首步完整构图。
+            state["eff_first"], state["eff_last"] = 0, 0
+            state["n_steps"] = n_steps
+            to["_h3sla_dense"] = False
         else:
             # 开头几步决定整体构图，支持固定步数或按总步数比例（如 0.20 = 前 20%）自适应。
             # 步数较少时自动让路，保证至少留 1 步真的在加速。
@@ -758,9 +765,9 @@ def _make_wrapper(state, sparsity_ratio, blkq, blkk, min_seq_len,
         step_t0 = time.time()
         snap = (state["calls"], state["dense"], dict(state["why"]))
         try:
-            out = executor.original(x, timestep, context,
-                                    transformer_options=transformer_options,
-                                    **kwargs)
+            out = executor(x, timestep, context,
+                           transformer_options=transformer_options,
+                           **kwargs)
         except InterruptProcessingException:
             log.info("[班长SLA] 已中断：完成 %d/%d 步，用时 %.1f 秒",
                      state["step"], n_steps,
@@ -992,7 +999,8 @@ def _make_h3_block_patch(block, block_index, state, tau, topk_ratio, token_aug,
 
 def patch_h3_sla(model, sparsity_ratio=0.90, block_size=64, min_seq_len=0,
                  dense_first_steps=1, dense_last_steps=1, protect_audio=True,
-                 protect_cap=0, fixed_topk=False, min_steps_to_accel=0):
+                 protect_cap=0, fixed_topk=False, min_steps_to_accel=0,
+                 dense_only_when_steps_ge=0):
     """Return a clone of ``model`` whose H3 self-attention runs block-sparse.
 
     Weights are untouched; this only installs an attention override and a
@@ -1078,7 +1086,8 @@ def patch_h3_sla(model, sparsity_ratio=0.90, block_size=64, min_seq_len=0,
         _make_wrapper(state, float(sparsity_ratio), blkq, blkk,
                       int(min_seq_len), dense_first_steps,
                       dense_last_steps,
-                      min_steps_to_accel=int(min_steps_to_accel)),
+                      min_steps_to_accel=int(min_steps_to_accel),
+                      dense_only_when_steps_ge=int(dense_only_when_steps_ge)),
     )
 
     # 日志必须写清"实际挂了哪个引擎"：两条覆盖路的日志长得一模一样，
@@ -1095,12 +1104,14 @@ def patch_h3_sla(model, sparsity_ratio=0.90, block_size=64, min_seq_len=0,
         engine_name = "无可用内核 —— 本次全程不加速（只影响速度，不影响出图）"
 
     mode_tag = f"稳速固定 top-k {(1.0 - sparsity_ratio) * 100:.0f}%" if fixed_topk else f"自适应 tau {tau:.2f}"
+    short_tag = f"（≤{int(dense_only_when_steps_ge) - 1}步全加速）" if int(dense_only_when_steps_ge) > 1 else ""
     log.info(
         "[班长SLA] 已挂上加速：%s | 省 %.0f%%（%s） | 短于 %d 不加速 | "
-        "开头 %s + 末尾 %s 完整算 | 保护声音 %s | 本机档位：%s",
+        "开头 %s + 末尾 %s 完整算%s | 保护声音 %s | 本机档位：%s",
         engine_name,
         sparsity_ratio * 100, mode_tag, min_seq_len,
         _fmt_dense_spec(dense_first_steps), _fmt_dense_spec(dense_last_steps),
+        short_tag,
         "开" if protect_audio else "关",
         engine_status(),
     )

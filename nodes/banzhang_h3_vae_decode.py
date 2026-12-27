@@ -265,15 +265,20 @@ def _archive_latent(潜空间, prompt, unique_id):
 
 
 class H3帧流:
-    """下游按块解码、按批转换 uint8。再次遍历从头解码，供降级编码或第二个消费者使用。"""
+    """下游按块解码、按批转换 uint8（FrameSink O(1) 常量内存流式协议）。
+    同时支持官方 H3 视频 VAE 与 LiveVAE；再次遍历从头解码，供降级编码或第二个消费者使用。"""
 
     def __init__(self, vae, dtype, video, output_device, 时间分块):
         self._vae, self._dtype = vae, dtype
         self._video, self._dev = video, output_device
         self._时间分块 = 时间分块
         self._u8 = None
-        count = _h3_frame_count(video.shape[2])
-        batches, self._channels, _, self.高, self.宽 = vae.first_stage_model.decode_output_shape(video.shape)
+        model = vae.first_stage_model
+        self._is_livevae = bool(
+            getattr(vae, "_bz_is_livevae", False) or getattr(model, "_bz_is_livevae", False)
+        )
+        batches, self._channels, total_t, self.高, self.宽 = model.decode_output_shape(video.shape)
+        count = int(total_t) if self._is_livevae else _h3_frame_count(video.shape[2])
         self.帧数 = batches * count
 
     def _comfy_cache_tensors(self):
@@ -334,6 +339,15 @@ class H3帧流:
         return out
 
     def _iter(self):
+        if self._is_livevae:
+            model_management.throw_exception_if_processing_interrupted()
+            memory_used = self._vae.memory_used_decode(self._video.shape, self._dtype)
+            model_management.load_models_gpu([self._vae.patcher], memory_required=memory_used)
+            for chunk in self._vae.first_stage_model.iter_decode(
+                self._video, chunk_latents=4, output_device=self._dev
+            ):
+                yield chunk.movedim(1, -1)
+            return
         if self._时间分块:
             yield from _iter_temporal_tiles(self._vae, self._dtype, self._video, self._dev,
                                             _TEMPORAL_FRAMES, _TEMPORAL_CONTEXT,
@@ -384,12 +398,14 @@ class BanZhangH3VAEDecodeFast:
                     },
                 ),
                 "帧流模式": (
-                    ["开", "关"],
+                    ["自动", "开", "关"],
                     {
-                        "default": "关",
+                        "default": "自动",
                         "tooltip": (
-                            "打开后按时间分块。仅直连一个班长视频合并的「🖼️ 图像」时，"
-                            "边解码边编码，帧精度随出片档位选择；其他接法保留可重复读取的兼容帧包。"
+                            "O(1) 常量内存流式 FrameSink 模式（支持官方 VAE 与 LiveVAE）：\n"
+                            "· 自动（默认）：单线直连「视频合并」或「RelayVSR 流式超分」时边解边写盘，峰值内存 < 150MB；接其他节点自动输出常规图像\n"
+                            "· 开：强制启用帧流协议\n"
+                            "· 关：整段解码输出标准 float32 图像"
                         ),
                     },
                 ),
@@ -419,20 +435,30 @@ class BanZhangH3VAEDecodeFast:
         vae,
         潜空间,
         时间分块="开",
-        帧流模式="关",
+        帧流模式="自动",
         **kwargs
     ):
         from comfy.ldm.minimax.vae import MiniMaxH3VideoVAE
 
-        # combo 下拉传入 "开"/"关" 字符串; 兼容老工作流里直接存布尔值 true/false 的情况
+        # combo 下拉传入 "自动"/"开"/"关"; 兼容老工作流里直接存布尔值 true/false 的情况
         时间分块 = (时间分块 != "关") if isinstance(时间分块, str) else bool(时间分块)
-        帧流模式 = (帧流模式 == "开") if isinstance(帧流模式, str) else bool(帧流模式)
+        if isinstance(帧流模式, str):
+            stream_mode = 帧流模式
+        else:
+            stream_mode = "开" if 帧流模式 else "关"
 
         model = vae.first_stage_model
-        if not isinstance(model, MiniMaxH3VideoVAE):
+        is_livevae = bool(getattr(vae, "_bz_is_livevae", False) or getattr(model, "_bz_is_livevae", False))
+        if is_livevae:
+            lv_family = getattr(vae, "livevae_family", getattr(model, "livevae_family", ""))
+            if lv_family != "h3":
+                raise ValueError(
+                    f"「H3 VAE 快速解码」只认 MiniMax H3 潜空间，当前接入的是 LiveVAE-{lv_family}。"
+                )
+        elif not isinstance(model, MiniMaxH3VideoVAE):
             raise ValueError(
-                "「H3 VAE 快速解码」只认 MiniMax H3 视频 VAE。"
-                "请接官方 VAE 加载器加载的 H3 视频 VAE(音频 VAE 或其它 VAE 会报错)。"
+                "「H3 VAE 快速解码」只认 MiniMax H3 视频 VAE（含 LiveVAE-H3）。"
+                "请接官方 H3 视频 VAE 或「⚡ LiveVAE 流式加载器」(音频 VAE 或其它 VAE 会报错)。"
             )
 
         dtype = vae.vae_dtype
@@ -444,45 +470,52 @@ class BanZhangH3VAEDecodeFast:
         # 用户无需设置。
         _archive_latent(潜空间, kwargs.get("prompt"), kwargs.get("unique_id"))
 
-        # ── 空间分块几何固定为官方 256/64，不开放调节 ──
-        # H3 的"VAE"其实不是卷积 VAE，而是 ViT3DDecoder(patch_size=16)：
-        # 每个 latent 格 = 1 个 token，proj_out 直接线性铺一个 16x16 像素块，
-        # 块与块之间没有卷积缝合。所以"16 像素网格"是解码器自带的 patch 栅格，
-        # 任何 latent 都有，只是被 256/64 分块的重叠混合抹平了。
-        # 实测（干净 latent 48x28，量"16 像素边界处梯度 / 其余处梯度"）：
-        #     整幅不分块          2.715
-        #     128 分块 + 32 重叠  2.708
-        #     512 分块 + 128 重叠 2.350
-        #     256 分块 + 64 重叠  1.045  ← 唯一有效档
-        # 这三个属性写在 VAELoader 缓存的**进程级共享** VAE 对象上，而 256/64
-        # 既是唯一有效档、也是 VAE 自己的构造默认 —— 写进去就是正确状态，
-        # 所以不需要「用完还原」；顺带还能把早先被改坏的共享状态自愈回来。
-        model.tiling = True
-        model.tile_size = _STOCK_TILE
-        model.tile_overlap_min = _STOCK_OVERLAP
-
         out_dev = model_management.intermediate_device()
 
-        # 帧流模式开关: 显式控制。
-        # 开 → 「图像」出口直接吐 H3帧流 对象(鸭子类型, 视频合并节点靠
-        #       hasattr(批次) 识别), 用户原来接「🖼️ 图像」口的线不用动。
-        #       时间分块在此路径强制开: 否则等于整段解码, 内存省不下来。
-        # 关 → 正常输出 float32 IMAGE。
-        if 帧流模式:
+        # 分析下游消费者：单线直连视频合并或 RelayVSR 流式超分时可走 O(1) 常量内存 FrameSink 帧流
+        prompt, node_id = kwargs.get("prompt"), kwargs.get("unique_id")
+        consumers = [(node, name)
+                     for node in (prompt or {}).values()
+                     for name, val in (node.get("inputs") or {}).items()
+                     if isinstance(val, (list, tuple)) and len(val) == 2
+                     and str(val[0]) == str(node_id) and val[1] == 0]
+        合并节点 = [node for node, name in consumers
+                  if node.get("class_type") == "banzhangVideoCombine" and name == "🖼️ 图像"]
+        流式超分节点 = [node for node, name in consumers
+                    if node.get("class_type") == "BanZhangRelayVSRStreaming" and name == "图像"]
+        单直连流式 = (len(consumers) == 1) and (len(合并节点) == 1 or len(流式超分节点) == 1)
+
+        if not is_livevae:
+            # ── 空间分块几何固定为官方 256/64，不开放调节 ──
+            model.tiling = True
+            model.tile_size = _STOCK_TILE
+            model.tile_overlap_min = _STOCK_OVERLAP
+
+        # FrameSink O(1) 流式帧流路径（同时覆盖 LiveVAE 与官方 H3 VAE）
+        if stream_mode == "开" or (stream_mode == "自动" and 单直连流式):
             stream = H3帧流(vae, dtype, video, out_dev, True)
-            prompt, node_id = kwargs.get("prompt"), kwargs.get("unique_id")
-            consumers = [(node, name)
-                         for node in (prompt or {}).values()
-                         for name, val in (node.get("inputs") or {}).items()
-                         if isinstance(val, (list, tuple)) and len(val) == 2
-                         and str(val[0]) == str(node_id) and val[1] == 0]
-            合并节点 = [node for node, name in consumers
-                      if node.get("class_type") == "banzhangVideoCombine" and name == "🖼️ 图像"]
-            if len(consumers) == len(合并节点) == 1:
-                print("[H3 VAE 快速解码] 直连视频合并：按需解码帧流已就绪")
+            if 单直连流式:
+                tag = f"⚡ LiveVAE({getattr(vae, 'backend', 'auto')})" if is_livevae else "官方 H3 VAE"
+                target = "视频合并" if 合并节点 else "RelayVSR 流式超分"
+                print(
+                    f"[H3 VAE 快速解码 · {tag}] 直连{target}：已启用 O(1) 常量内存 FrameSink 帧流"
+                    f"（{stream.帧数} 帧, {stream.宽}x{stream.高}，边解边写不驻留整段内存）"
+                )
                 return (stream,)
-            # 其他节点仍可读兼容帧包，视频合并可按所选档位从原潜空间重新解码。
-            return (stream.解(保留潜空间=bool(合并节点)),)
+            if stream_mode == "开":
+                # 显式强制「开」但有多个或非流式下游：返回兼容帧包
+                return (stream.解(保留潜空间=bool(合并节点)),)
+
+        # LiveVAE 非流式直出路径（已消除双倍整段内存分配，直接单份写入 output_buffer）
+        if is_livevae:
+            images = _decode_once(vae, dtype, video, out_dev)
+            if len(images.shape) == 5:
+                images = images.reshape(-1, images.shape[-3], images.shape[-2], images.shape[-1])
+            print(
+                f"[H3 VAE 快速解码 · ⚡ LiveVAE({getattr(vae, 'backend', 'auto')})] "
+                f"完成: {images.shape[0]} 帧, {images.shape[2]}x{images.shape[1]} 像素"
+            )
+            return (images,)
 
         if 时间分块:
             images = _decode_temporal_tiled(

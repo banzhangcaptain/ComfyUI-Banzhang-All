@@ -5,6 +5,7 @@ import { createFilmMonitor } from "./csglide_film.js";
 import { el } from "./csglide_ui_kit.js";
 import { projectShots } from "./csglide_seg_projection.js";
 import { RUN_MODES, DEFAULT_RUN_MODE, S3_MODES, DEFAULT_S3_MODE } from "./bz_stage_orchestrator.js";
+import { enabledStages } from "./bz_stage_flow.js";
 import { bzStore, STORE_FILM_EVENT } from "./bz_store.js";
 
 /* ============================================================
@@ -1082,7 +1083,7 @@ export function installMonitor(ui) {
 
   /* —— 生成 / 交付组（方案 A 单行收口）——
      主行保留高频三键（✂ 裁切 / ▶ 全部渲染 / ⬇ 导出成片），低频工程动作
-     （低显存分阶 / 推送整片 / 整片二采 / 历史）收入右侧「更多 ▾」弹层，
+     （低显存分阶 / 推送整片 / 历史）收入右侧「更多 ▾」弹层，
      确保总览轴头 + 上下文条在宽屏下严格单行对齐不折行。 */
   const btnRunAll = el("button", "gcast-btn run", "▶ 全部渲染");
   btnRunAll.type = "button";
@@ -1107,7 +1108,7 @@ export function installMonitor(ui) {
   const moreWrap = el("div", "gcast-more-wrap");
   const btnMoreTools = el("button", "gcast-btn gcast-more-btn", "更多 ▾");
   btnMoreTools.type = "button";
-  btnMoreTools.title = "更多工程操作：低显存分阶、推送整片、整片二采、历史工程";
+  btnMoreTools.title = "更多工程操作：低显存分阶、推送整片、历史工程";
   const morePop = el("div", "gcast-more-pop");
   const closeMorePop = () => {
     morePop.classList.remove("is-open");
@@ -1166,14 +1167,6 @@ export function installMonitor(ui) {
     void ui.pushFilm(btnPushFilm);
   };
 
-  const btnPushFilmLatent = el("button", "gcast-btn gcast-export-btn gcast-more-item", "🎬 整片二采");
-  btnPushFilmLatent.type = "button";
-  btnPushFilmLatent.onclick = (e) => {
-    e.stopPropagation();
-    closeMorePop();
-    void ui.renderFilmSecondStage();
-  };
-
   /* 历史旧工程切换（20261013 用户定）：点开档案目录里的旧工程，一键切回；
      不是操作记录，是 output/h3_chain 下的工程档案。菜单见 csglide_cast_history.js。 */
   const btnHistory = el("button", "gcast-btn gcast-more-item", "🕘 历史工程 ▾");
@@ -1185,7 +1178,7 @@ export function installMonitor(ui) {
     if (ui.openHistoryMenu) ui.openHistoryMenu(btnMoreTools);
   };
 
-  morePop.append(btnStagedVram, btnPushFilm, btnPushFilmLatent, btnHistory);
+  morePop.append(btnStagedVram, btnPushFilm, btnHistory);
   moreWrap.append(btnMoreTools, morePop);
   lanesTools.append(moreWrap);
 
@@ -1223,9 +1216,29 @@ export function installMonitor(ui) {
     btnRunAll.disabled = !n || busy;
     btnStagedVram.disabled = busy;
     paintStagedVram();
-    btnRunAll.textContent = n ? `▶ 全部渲染 ${active}/${n}` : "▶ 全部渲染";
+    const detected = ui.node.bzStageDetected;
+    let stageTag = "";
+    let stageTip = "";
+    if (detected && detected.mode === "group" && Array.isArray(detected.stages) && detected.stages.length) {
+      const on = enabledStages(ui.node);
+      if (!on.length) {
+        btnRunAll.disabled = true;
+        stageTag = "（未启用阶段）";
+        stageTip = "请先在上方阶段拓扑图启用至少一个阶段";
+      } else if (on.length < detected.stages.length) {
+        const names = on.map((s) => s.title || s.id).join("、");
+        const first = detected.stages.find((s) => s.kind === "latent" && s.order === 1);
+        const firstOff = !!(first && !on.some((s) => s.id === first.id));
+        stageTag = `（${names}）`;
+        stageTip = firstOff
+          ? `已关闭一采：将直接复用各段当前版本的一采潜空间，依次运行 ${active} 段的「${names}」（不覆盖各段一采续接配置）。`
+          : `按当前阶段开关依次运行 ${active} 段的「${names}」，跳过 ${n - active} 段。`;
+      }
+    }
+    btnRunAll.textContent = !n ? "▶ 全部渲染"
+      : stageTag ? `▶ 全部渲染${stageTag}` : `▶ 全部渲染 ${active}/${n}`;
     btnRunAll.title = !n ? "请先添加一些分段"
-      : `按当前阶段开关依次运行 ${active} 段，跳过 ${n - active} 段；接续遵循各段设置。`;
+      : stageTip || `按当前阶段开关依次运行 ${active} 段，跳过 ${n - active} 段；接续遵循各段设置。`;
     /* 导出成片跟着禁：渲染中成片在变，拼到一半的片子不该被存；正在拼片
        时也别让人再点一次（dataset.busy 由 saveFilmMerged 自己挂牌）。 */
     btnSaveFilm.disabled = !n || busy || btnSaveFilm.dataset.busy === "1";
@@ -1237,9 +1250,6 @@ export function installMonitor(ui) {
     btnPushFilm.title = !n ? "请先添加一些分段"
       : "不重跑渲染，把时间轴上的整片直接送到「整片」口连的视频合并节点"
         + "（只加载模型、不采样；视频合并直接采用，不重新编码）";
-    btnPushFilmLatent.disabled = !n || busy || btnPushFilmLatent.dataset.busy === "1";
-    btnPushFilmLatent.title = !n ? "请先添加一些分段"
-      : "使用各段已归档的一采，按导演台续接关系依次二采，最后导出成片";
     /* 裁切剃刀：没段 / 渲染中都禁用（跟其它编辑按钮一致）；双模式语义见 setCutMode。 */
     btnCut.disabled = !n || busy;
     if (btnCut.disabled) {

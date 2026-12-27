@@ -534,6 +534,7 @@ def _release_qwen_cache():
 _节点缓存表 = (
     ("banzhang_flashvsr", "_PIPES", "FlashVSR 管线"),
     ("banzhang_relayvsr", "_模型缓存", "RelayVSR 模型"),
+    ("ultravsr_recavsr", "_RECAVSR_CACHE", "ReCaVSR 终极超分模型"),
     ("banzhang_rife_engine", "_CACHE", "RIFE 插帧"),
     ("banzhang_ema_engine", "_CACHE", "EMA 平滑"),
     ("banzhang_clipproj", "_ENCODER_CACHE", "CLIP 编码器"),

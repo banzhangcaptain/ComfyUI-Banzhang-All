@@ -55,11 +55,11 @@ urllib3>=1.26.0
 # Windows 直接 pip 装的多半是 CPU 版或要现地编译，建议用随包自带的 wheel。
 # llama-cpp-python>=0.3.36
 
-# ==================== RelayVSR Triton 零 Gather 加速依赖 (可选) ====================
-# 用于 👨‍🏫 班长 RelayVSR 局部窗口注意力零 Gather 加速（Flash 注意力提速 ~19x、显存大降）。
-# 缺少时会自动无缝回退到内置 PyTorch SDPA，不影响正常出片。
-# Windows + CUDA 首次运行 RelayVSR 时会自动尝试安装（设 BANZHANG_NO_AUTO_PIP=1 可关闭）；
-# 离线环境：把对应 Python 版本的 triton_windows-*.whl 放进本目录 wheels/ 文件夹即可本地自动安装。
+# ==================== RelayVSR / LiveVAE Triton 加速依赖 (可选) ====================
+# 用于 👨‍🏫 班长 RelayVSR（零 Gather 注意力提速 ~19x）及 ⚡ LiveVAE 流式视频 VAE（极速编解码）。
+# 缺少时会自动无缝回退到内置 PyTorch 路径，不影响正常出片。
+# Windows + 算力 >= 7.0 的 CUDA 显卡首次运行时会自动尝试安装（设 BANZHANG_NO_AUTO_PIP=1 可关闭）；
+# 离线环境：把对应 Python 版本的 triton_windows-*.whl 放进本目录 wheels/ 文件夹即可断网本地自动安装。
 # triton-windows>=3.1.0
 
 # ==================== 开发工具依赖 ====================

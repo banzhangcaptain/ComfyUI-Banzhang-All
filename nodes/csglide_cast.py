@@ -601,7 +601,7 @@ def _imported_s1_sig(import_film, meta):
 
 
 def _read_stage_latent(name, cid, stage, log, *, take=0, face_batch=None, input_digest="",
-                       vae=None, audio_vae=None):
+                       manual_reuse=False, vae=None, audio_vae=None):
     """「本段一采/二采潜空间」读档口：按**固定阶段**取本段续拍档。
 
     与「整片潜空间」口的区别：只读本段、阶段写死（s1/s2），不跟时间轴当前
@@ -653,7 +653,7 @@ def _read_stage_latent(name, cid, stage, log, *, take=0, face_batch=None, input_
             except Exception as exc:
                 log("【输出】「本段一采潜空间」口：写入导入潜空间指纹失败（%s），不影响本次运行。" % exc)
     else:
-        if take:
+        if take and not manual_reuse:
             record = (meta.get("take_params") or {}).get(str(take)) or {}
             saved = (record.get("first_stage_signature") or {}).get("digest")
             if not input_digest or input_digest != saved:
@@ -1844,6 +1844,7 @@ def parse_h3_data(raw, *, default_length=124):
         # 是一个独立工作流，不是点一下就完的一次性推送）。
         "push_film_latent": _flag(data.get("push_film_latent")),
         "resume_first_take": data["resume_first_take"] if type(data.get("resume_first_take")) is int and data["resume_first_take"] > 0 else 0,
+        "resume_first_manual": _flag(data.get("resume_first_manual")),
         "resume_face_batch": data.get("resume_face_batch"),
         "first_input_digest": str(data.get("first_input_digest") or ""),
         "push_facefix_batch": data.get("push_facefix_batch"),
@@ -1934,6 +1935,7 @@ SEG_KEY_OWNER = {
     "push_whole": "submit",
     "push_film_latent": "submit",
     "resume_first_take": "submit",
+    "resume_first_manual": "submit",
     "resume_face_batch": "submit",
     "first_input_digest": "submit",
     "push_facefix_batch": "submit",
@@ -4791,7 +4793,7 @@ class CSGlideCast:
                 _read_stage_latent(
                     _seg_name, clip_id, "s1", log, take=cfg["resume_first_take"],
                     face_batch=cfg["resume_face_batch"], input_digest=cfg["first_input_digest"],
-                    vae=vae, audio_vae=audio_vae)
+                    manual_reuse=cfg["resume_first_manual"], vae=vae, audio_vae=audio_vae)
                 if _need(8) else None
             )
             seg_s2_latent = (_read_stage_latent(_seg_name, clip_id, "s2", log) if _need(9) else None)
@@ -5209,7 +5211,7 @@ def first_stage_external_inputs(class_type, inputs, name, cid):
         cfg["length"] = 124
     # 总线、推送和预览属于提交控制。读档校验不能被本轮生成的归档反向触发。
     for key in ("stage_flow", "push_whole", "push_film_latent", "resume_first_take",
-                "resume_face_batch", "push_facefix_batch", "first_input_digest", "ref_scale_hd", "preview", "seg_fps"):
+                "resume_first_manual", "resume_face_batch", "push_facefix_batch", "first_input_digest", "ref_scale_hd", "preview", "seg_fps"):
         cfg.pop(key, None)
     inputs["h3_data"] = cfg
     if not name:

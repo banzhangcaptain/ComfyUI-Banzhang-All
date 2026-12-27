@@ -11,7 +11,7 @@ import { openTreePopup } from "./banzhang_lora_loader.js";
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const NODE_TYPE = "BanzhangOmniModelLoader";
-const MAX_EXTRA_SLOTS = 8;
+const MAX_EXTRA_SLOTS = 12;
 const TOTAL_OUTPUTS = 4 + MAX_EXTRA_SLOTS;
 const DEFAULT_WIDTH = 520;
 const MIN_WIDTH = 440;
@@ -25,10 +25,11 @@ const CORE_OUTPUT_META = [
 ];
 
 const KIND_META = {
-    unet: { label: "UNet", outType: "MODEL", cls: "k-unet", dot: "#8b5cf6", placeholder: "点击选择 UNet / DiT 底模…" },
-    clip: { label: "CLIP", outType: "CLIP", cls: "k-clip", dot: "#eab308", placeholder: "点击选择 CLIP 文本编码器…" },
+    unet: { label: "UNet", outType: "MODEL", cls: "k-unet", dot: "#8b5cf6", placeholder: "点击选择 UNet / DiT / GGUF 底模…" },
+    clip: { label: "CLIP", outType: "CLIP", cls: "k-clip", dot: "#eab308", placeholder: "点击选择 CLIP / GGUF 文本编码器…" },
     vae: { label: "VAE", outType: "VAE", cls: "k-vae", dot: "#ef4444", placeholder: "点击选择 VAE 模型…" },
-    checkpoint: { label: "CKPT", outType: "MODEL", cls: "k-ckpt", dot: "#06b6d4", placeholder: "点击选择 Checkpoint 整包（自动补齐空缺口）…" },
+    checkpoint: { label: "CKPT", outType: "MODEL", cls: "k-ckpt", dot: "#06b6d4", placeholder: "点击选择 Checkpoint 整包（独立输出 模型/CLIP/VAE）…" },
+    merge: { label: "融合", outType: "MODEL", cls: "k-merge", dot: "#10b981", placeholder: "点击选择模型 A（UNet / CKPT）…" },
 };
 
 const FALLBACK_CLIP_TYPES = [
@@ -162,9 +163,11 @@ async function fetchCatalog(force = false) {
             clip,
             vae,
             checkpoint,
+            merge: [...unet, ...checkpoint.map((c) => `[CKPT] ${c}`)],
             clip_types: FALLBACK_CLIP_TYPES,
             weight_dtypes: DEFAULT_WEIGHT_DTYPES,
             clip_devices: ["default", "cpu"],
+            gguf_available: false,
         };
         return _catalogCache;
     })().finally(() => {
@@ -323,12 +326,29 @@ function injectCss() {
   border:1px solid var(--om-border);
   transition:border-color .15s,opacity .15s,background .15s;
 }
+.bz-omni-row.is-merge{
+  flex-direction:column;
+  align-items:stretch;
+  gap:5px;
+  min-height:68px;
+}
+.bz-omni-row-line{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  width:100%;
+  min-width:0;
+}
 .bz-omni-row:hover{
   border-color:var(--om-border-strong);
   background:var(--om-card-hover);
 }
 .bz-omni-row.is-off{
   opacity:.52;
+}
+.bz-omni-row.is-unlinked{
+  border-style:dashed;
+  opacity:.72;
 }
 
 /* 胶囊开关 */
@@ -384,6 +404,7 @@ function injectCss() {
 .bz-omni-kind.k-vae{background:#DC2626}
 .bz-omni-kind.k-vae-audio{background:#EA580C}
 .bz-omni-kind.k-ckpt{background:#0891B2}
+.bz-omni-kind.k-merge{background:#059669}
 .bz-omni-kind-caret{font-size:9px;opacity:.85}
 
 /* 模型选择按钮 */
@@ -468,6 +489,48 @@ function injectCss() {
   color:#22D3EE;
 }
 .bz-omni.is-light .bz-omni-tag.is-ckpt-route{color:#0E7490}
+.bz-omni-tag.is-gguf{
+  border-color:rgba(168,85,247,.5);
+  color:#C084FC;
+  background:rgba(168,85,247,.12);
+}
+.bz-omni.is-light .bz-omni-tag.is-gguf{color:#7E22CE}
+.bz-omni-tag.is-unlinked-tip{
+  border-color:rgba(148,163,184,.4);
+  color:var(--om-dim);
+  font-size:10px;
+  padding:0 5px;
+}
+.bz-omni-merge-btag{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:46px;height:20px;
+  padding:0 5px;
+  border-radius:6px;
+  background:rgba(16,185,129,.14);
+  border:1px solid rgba(16,185,129,.35);
+  color:#34D399;
+  font-size:10.5px;font-weight:700;
+  flex-shrink:0;
+}
+.bz-omni.is-light .bz-omni-merge-btag{color:#047857}
+.bz-omni-ratio-wrap{
+  display:inline-flex;align-items:center;gap:4px;
+  flex-shrink:0;
+  color:var(--om-muted);
+  font-size:10.5px;
+}
+.bz-omni-ratio{
+  width:54px;height:24px;
+  padding:0 4px;
+  border-radius:6px;
+  background:var(--om-input-bg);
+  border:1px solid var(--om-border);
+  color:var(--om-text);
+  font-size:11px;font-family:inherit;
+  text-align:center;
+  outline:none;
+}
+.bz-omni-ratio:focus{border-color:var(--om-accent)}
 
 /* 清空/删除按钮 */
 .bz-omni-del{
@@ -489,11 +552,11 @@ function injectCss() {
   color:#F87171;
 }
 
-/* 底部四键快加条 */
+/* 底部五键快加条 */
 .bz-omni-addbar{
   display:grid;
-  grid-template-columns:repeat(4,1fr);
-  gap:6px;
+  grid-template-columns:repeat(5,1fr);
+  gap:5px;
   margin-bottom:8px;
 }
 .bz-omni-addbtn{
@@ -559,14 +622,46 @@ function hideNativeWidget(w) {
     w.mouse = () => false;
 }
 
-// ── 计算面板高度（纯推导值，不存储不累加） ──
-function calcPanelHeight(slotCount) {
-    const rows = Math.max(1, Number(slotCount) || 4);
-    // 顶栏(34) + 每行(42) + 底部四键(36) + 控制台(34) + 上下内边距(24)
-    return 34 + rows * 42 + 36 + 34 + 24;
+// ── 计算面板高度（纯推导值，按每行实际高度求和，不存储不累加） ──
+function calcPanelHeight(slotsOrCount) {
+    let listH = 0;
+    if (Array.isArray(slotsOrCount) && slotsOrCount.length) {
+        for (const s of slotsOrCount) {
+            listH += s && s.kind === "merge" ? 74 : 42;
+        }
+    } else {
+        const rows = Math.max(1, Number(slotsOrCount) || 4);
+        listH = rows * 42;
+    }
+    // 顶栏(34) + 列表总高 + 底部五键(36) + 控制台(34) + 上下内边距(24)
+    return 34 + listH + 36 + 34 + 24;
 }
 
-// ── 解析与规范化槽位数据 ──
+// ── 解析与规范化槽位数据（兼容旧版数组与新版 {slots, only_linked} 对象） ──
+function parseConfigState(raw) {
+    let arr = null;
+    let onlyLinked = null;
+    if (Array.isArray(raw)) {
+        arr = raw;
+    } else if (raw && typeof raw === "object") {
+        if (Array.isArray(raw.slots)) arr = raw.slots;
+        if (typeof raw.only_linked === "boolean") onlyLinked = raw.only_linked;
+    } else if (typeof raw === "string" && raw.trim()) {
+        try {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+                arr = parsed;
+            } else if (parsed && typeof parsed === "object") {
+                if (Array.isArray(parsed.slots)) arr = parsed.slots;
+                if (typeof parsed.only_linked === "boolean") onlyLinked = parsed.only_linked;
+            }
+        } catch {
+            arr = null;
+        }
+    }
+    return { slots: normalizeSlots(arr), onlyLinked };
+}
+
 function normalizeSlots(raw) {
     let arr = null;
     if (Array.isArray(raw)) {
@@ -575,6 +670,7 @@ function normalizeSlots(raw) {
         try {
             const parsed = JSON.parse(raw);
             if (Array.isArray(parsed)) arr = parsed;
+            else if (parsed && Array.isArray(parsed.slots)) arr = parsed.slots;
         } catch {
             arr = null;
         }
@@ -592,10 +688,28 @@ function normalizeSlots(raw) {
             on: s.on !== false,
             file: String(s.file || ""),
         };
-        if (kind === "unet") item.dtype = String(s.dtype || "default");
+        if (kind === "unet") {
+            item.dtype = String(s.dtype || "default");
+        }
         if (kind === "clip") {
             item.clip_type = String(s.clip_type || "auto");
             item.device = s.device === "cpu" ? "cpu" : "default";
+        }
+        if (kind === "checkpoint") {
+            if (
+                Array.isArray(s.ports) &&
+                s.ports.length === 3 &&
+                s.ports.every((p) => typeof p === "number" && p >= 4 && p < TOTAL_OUTPUTS)
+            ) {
+                item.ports = s.ports.map((p) => Math.trunc(p));
+                item.port = item.ports[0];
+            }
+        }
+        if (kind === "merge") {
+            item.file_b = String(s.file_b || "");
+            const r = Number(s.merge_ratio);
+            item.merge_ratio = Number.isFinite(r) ? Math.max(0, Math.min(1, r)) : 0.5;
+            item.dtype = String(s.dtype || "default");
         }
         if (s.label) item.label = String(s.label);
         out.push(item);
@@ -614,21 +728,72 @@ function getCoreOccupied(slots) {
     return occ;
 }
 
-function getExtraSlotsCount(slots) {
-    return slots.filter((s) => typeof s.port === "number" && s.port >= 4).length;
+function hasDedicatedCkptPorts(slot) {
+    return Boolean(
+        slot &&
+        slot.kind === "checkpoint" &&
+        Array.isArray(slot.ports) &&
+        slot.ports.length === 3 &&
+        slot.ports.every((p) => typeof p === "number" && p >= 4 && p < TOTAL_OUTPUTS)
+    );
+}
+
+function getUsedExtraPorts(slots) {
+    const used = new Set();
+    for (const s of slots) {
+        if (hasDedicatedCkptPorts(s)) {
+            for (const p of s.ports) used.add(p);
+        } else if (typeof s.port === "number" && s.port >= 4 && s.port < TOTAL_OUTPUTS) {
+            used.add(s.port);
+        }
+    }
+    return used;
+}
+
+function getUsedExtraPortCount(slots) {
+    return getUsedExtraPorts(slots).size;
+}
+
+function nextFreeExtraPorts(slots, count = 1) {
+    const used = getUsedExtraPorts(slots);
+    if (count > 1) {
+        // 优先分配连续端口，让 Checkpoint 的 模型 / CLIP / VAE 三个输出口紧密相邻
+        for (let start = 4; start <= TOTAL_OUTPUTS - count; start++) {
+            let ok = true;
+            for (let k = 0; k < count; k++) {
+                if (used.has(start + k)) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok) {
+                return Array.from({ length: count }, (_, k) => start + k);
+            }
+        }
+    }
+    const found = [];
+    for (let p = 4; p < TOTAL_OUTPUTS && found.length < count; p++) {
+        if (!used.has(p)) found.push(p);
+    }
+    return found.length === count ? found : null;
 }
 
 function nextFreeExtraPort(slots) {
-    const used = new Set(slots.map((s) => s.port).filter((p) => typeof p === "number" && p >= 4));
-    for (let p = 4; p < TOTAL_OUTPUTS; p++) {
-        if (!used.has(p)) return p;
-    }
-    return -1;
+    const res = nextFreeExtraPorts(slots, 1);
+    return res ? res[0] : -1;
 }
 
-function getSlotBadgeText(slot) {
+function getSlotBadgeText(slot, slots = []) {
     if (slot.port === 2 && slot.kind === "vae") return slot.label || "视频VAE";
     if (slot.port === 3 && slot.kind === "vae") return slot.label || "音频VAE";
+    if (hasDedicatedCkptPorts(slot)) {
+        const ckpts = slots.filter(hasDedicatedCkptPorts);
+        if (ckpts.length > 1) {
+            const idx = ckpts.indexOf(slot);
+            return `CKPT #${idx + 1}`;
+        }
+        return "CKPT";
+    }
     if (slot.port >= 4) {
         const base = KIND_META[slot.kind]?.label || "槽位";
         return `${base} #${slot.port - 3}`;
@@ -641,16 +806,30 @@ function getSlotBadgeClass(slot) {
     return KIND_META[slot.kind]?.cls || "k-unet";
 }
 
-// ── 动态同步右侧输出端口（始终保留 0..3 核心口，按需维护 4..N 扩展口） ──
+// ── 动态同步右侧输出端口（始终保留 0..3 核心口，按需维护 4..N 扩展口及 CKPT 专用三口） ──
 function syncNodeOutputs(node, slots) {
     if (!node || !Array.isArray(node.outputs)) return;
 
     // 计算当前实际需要的最大输出索引（至少 3，即 4 个核心口）
     let maxPort = 3;
-    const extraByPort = new Map();
+    const extraPortMeta = new Map();
+    const dedicatedCkpts = slots.filter(hasDedicatedCkptPorts);
+    let ckptOrdinal = 0;
+
     for (const s of slots) {
-        if (typeof s.port === "number" && s.port >= 4 && s.port < TOTAL_OUTPUTS) {
-            extraByPort.set(s.port, s);
+        if (hasDedicatedCkptPorts(s)) {
+            ckptOrdinal++;
+            const prefix = dedicatedCkpts.length > 1 ? `CKPT #${ckptOrdinal}` : "CKPT";
+            const [pModel, pClip, pVae] = s.ports;
+            extraPortMeta.set(pModel, { label: `${prefix} 模型`, type: "MODEL" });
+            extraPortMeta.set(pClip, { label: `${prefix} CLIP`, type: "CLIP" });
+            extraPortMeta.set(pVae, { label: `${prefix} VAE`, type: "VAE" });
+            for (const p of s.ports) {
+                if (p > maxPort) maxPort = p;
+            }
+        } else if (typeof s.port === "number" && s.port >= 4 && s.port < TOTAL_OUTPUTS) {
+            const meta = KIND_META[s.kind] || KIND_META.vae;
+            extraPortMeta.set(s.port, { label: `扩展 ${meta.label} #${s.port - 3}`, type: meta.outType });
             if (s.port > maxPort) maxPort = s.port;
         }
     }
@@ -671,10 +850,10 @@ function syncNodeOutputs(node, slots) {
             const m = CORE_OUTPUT_META[idx];
             node.addOutput(m.name, m.type);
         } else {
-            const slot = extraByPort.get(idx);
-            const meta = KIND_META[slot?.kind] || KIND_META.vae;
-            const label = slot ? `扩展 ${meta.label} #${idx - 3}` : `扩展 ${idx - 3}`;
-            node.addOutput(label, meta.outType);
+            const info = extraPortMeta.get(idx);
+            const label = info ? info.label : `扩展 ${idx - 3}`;
+            const type = info ? info.type : "*";
+            node.addOutput(label, type);
         }
     }
 
@@ -696,12 +875,11 @@ function syncNodeOutputs(node, slots) {
             out.label = m.name;
             out.type = m.type;
         } else {
-            const slot = extraByPort.get(i);
-            const meta = KIND_META[slot?.kind] || KIND_META.vae;
-            const lbl = slot ? `扩展 ${meta.label} #${i - 3}` : `扩展 ${i - 3}`;
+            const info = extraPortMeta.get(i);
+            const lbl = info ? info.label : `扩展 ${i - 3}`;
             out.name = lbl;
             out.label = lbl;
-            out.type = meta.outType;
+            out.type = info ? info.type : "*";
         }
     }
 }
@@ -724,15 +902,18 @@ function mountOmniPanel(node) {
     }
 
     // 状态优先从 properties 恢复，回退 widget.value
-    let slots = normalizeSlots(node.properties.bzOmniSlots ?? cfgWidget?.value);
+    let slots = parseConfigState(node.properties.bzOmniSlots ?? cfgWidget?.value).slots;
+
     let catalog = {
         unet: [],
         clip: [],
         vae: [],
         checkpoint: [],
+        merge: [],
         clip_types: FALLBACK_CLIP_TYPES,
         weight_dtypes: DEFAULT_WEIGHT_DTYPES,
         clip_devices: ["default", "cpu"],
+        gguf_available: false,
     };
 
     const root = document.createElement("div");
@@ -753,7 +934,7 @@ function mountOmniPanel(node) {
         </svg>
       </span>
       <span class="bz-omni-title">万能模型中枢</span>
-      <span class="bz-omni-subpill">智能兼容 CKPT</span>
+      <span class="bz-omni-subpill">自动防爆显存</span>
     `;
 
     const topRight = document.createElement("div");
@@ -779,7 +960,7 @@ function mountOmniPanel(node) {
     const listEl = document.createElement("div");
     listEl.className = "bz-omni-list";
 
-    // ── 底部四键快加条 ──
+    // ── 底部五键快加条 ──
     const addBar = document.createElement("div");
     addBar.className = "bz-omni-addbar";
 
@@ -787,7 +968,8 @@ function mountOmniPanel(node) {
         { kind: "unet", text: "+ UNet", dot: KIND_META.unet.dot },
         { kind: "clip", text: "+ CLIP", dot: KIND_META.clip.dot },
         { kind: "vae", text: "+ VAE", dot: KIND_META.vae.dot },
-        { kind: "checkpoint", text: "+ Checkpoint", dot: KIND_META.checkpoint.dot },
+        { kind: "checkpoint", text: "+ CKPT", dot: KIND_META.checkpoint.dot },
+        { kind: "merge", text: "+ 融合", dot: KIND_META.merge.dot },
     ];
     const addButtons = [];
     for (const def of addDefs) {
@@ -835,9 +1017,12 @@ function mountOmniPanel(node) {
 
     function addSlot(kind) {
         if (kind === "checkpoint") {
+            const ports = nextFreeExtraPorts(slots, 3);
+            if (!ports) return;
             slots.push({
                 id: `ckpt_${Date.now()}`,
-                port: -1,
+                port: ports[0],
+                ports,
                 kind: "checkpoint",
                 on: true,
                 file: "",
@@ -857,19 +1042,25 @@ function mountOmniPanel(node) {
                 item.clip_type = "auto";
                 item.device = "default";
             }
+            if (kind === "merge") {
+                item.file_b = "";
+                item.merge_ratio = 0.5;
+                item.dtype = "default";
+            }
             slots.push(item);
         }
         render();
         persistSlots();
     }
 
-    function openModelPicker(slot, anchor, ev) {
-        const listKey = slot.kind;
+    function openModelPicker(slot, anchor, ev, fieldName = "file") {
+        const listKey = slot.kind === "merge" ? "merge" : slot.kind;
         const placeholderMap = {
-            unet: "搜索 UNet / DiT 模型…",
-            clip: "搜索 CLIP 文本编码器…",
+            unet: "搜索 UNet / DiT / GGUF 模型…",
+            clip: "搜索 CLIP / GGUF 文本编码器…",
             vae: "搜索 VAE 模型…",
             checkpoint: "搜索 Checkpoint 整包模型…",
+            merge: fieldName === "file_b" ? "搜索待融合的模型 B（UNet / CKPT）…" : "搜索待融合的模型 A（UNet / CKPT）…",
         };
         const currentFiles = Array.isArray(catalog[listKey]) ? catalog[listKey] : [];
         const withEmpty = [EMPTY_SENTINEL, ...currentFiles];
@@ -877,10 +1068,10 @@ function mountOmniPanel(node) {
         openTreePopup(
             anchor,
             withEmpty,
-            slot.file || EMPTY_SENTINEL,
+            slot[fieldName] || EMPTY_SENTINEL,
             (picked) => {
-                slot.file = picked === EMPTY_SENTINEL ? "" : picked;
-                if (slot.file) slot.on = true;
+                slot[fieldName] = picked === EMPTY_SENTINEL ? "" : picked;
+                if (slot[fieldName]) slot.on = true;
                 render();
                 persistSlots();
             },
@@ -896,6 +1087,21 @@ function mountOmniPanel(node) {
                 },
             }
         );
+    }
+
+    function isSlotLinked(slot, coreOcc) {
+        if (!Array.isArray(node.outputs)) return true;
+        if (hasDedicatedCkptPorts(slot)) {
+            return slot.ports.some((p) => (node.outputs[p]?.links?.length || 0) > 0);
+        }
+        if (slot.kind === "checkpoint") {
+            const targetPorts = [0, 1, 2].filter((p) => !coreOcc.has(p));
+            return targetPorts.some((p) => (node.outputs[p]?.links?.length || 0) > 0);
+        }
+        if (typeof slot.port === "number" && slot.port >= 0 && slot.port < node.outputs.length) {
+            return (node.outputs[slot.port]?.links?.length || 0) > 0;
+        }
+        return true;
     }
 
     function cycleSlotKind(slot) {
@@ -918,20 +1124,37 @@ function mountOmniPanel(node) {
 
     function render() {
         applyTheme();
+
         listEl.innerHTML = "";
         const coreOcc = getCoreOccupied(slots);
         let activeCount = 0;
+        let skippedUnlinkedCount = 0;
+        let mergeCount = 0;
         let autoClipNotes = [];
-        let ckptActive = false;
+        let ckptDedicatedActive = false;
+        let ckptLegacyActive = false;
 
         for (let idx = 0; idx < slots.length; idx++) {
             const slot = slots[idx];
-            const isActive = Boolean(slot.on && slot.file);
+            const hasFile = slot.kind === "merge" ? Boolean(slot.file || slot.file_b) : Boolean(slot.file);
+            const isActive = Boolean(slot.on && hasFile);
+            const linked = isSlotLinked(slot, coreOcc);
+            const willSkipUnlinked = Boolean(isActive && !linked);
+
             if (isActive) activeCount++;
-            if (isActive && slot.kind === "checkpoint") ckptActive = true;
+            if (willSkipUnlinked) skippedUnlinkedCount++;
+            if (isActive && !willSkipUnlinked && slot.kind === "merge") mergeCount++;
+            if (isActive && slot.kind === "checkpoint") {
+                if (hasDedicatedCkptPorts(slot)) ckptDedicatedActive = true;
+                else ckptLegacyActive = true;
+            }
 
             const row = document.createElement("div");
-            row.className = "bz-omni-row" + (slot.on ? "" : " is-off");
+            row.className =
+                "bz-omni-row" +
+                (slot.kind === "merge" ? " is-merge" : "") +
+                (slot.on ? "" : " is-off") +
+                (willSkipUnlinked ? " is-unlinked" : "");
 
             // 1. 启用开关
             const sw = document.createElement("button");
@@ -945,12 +1168,12 @@ function mountOmniPanel(node) {
                 persistSlots();
             });
 
-            // 2. 类型徽章（扩展槽可点击切换类型）
-            const canSwitchKind = slot.port >= 4;
+            // 2. 类型徽章（单口扩展槽可点击切换类型，CKPT 与融合槽不参与切换）
+            const canSwitchKind = slot.port >= 4 && slot.kind !== "checkpoint" && slot.kind !== "merge";
             const kindBtn = document.createElement("button");
             kindBtn.type = "button";
             kindBtn.className = `bz-omni-kind ${getSlotBadgeClass(slot)}${canSwitchKind ? "" : " is-static"}`;
-            kindBtn.textContent = getSlotBadgeText(slot);
+            kindBtn.textContent = getSlotBadgeText(slot, slots);
             if (canSwitchKind) {
                 const caret = document.createElement("span");
                 caret.className = "bz-omni-kind-caret";
@@ -963,7 +1186,7 @@ function mountOmniPanel(node) {
                 });
             }
 
-            // 3. 模型选择按钮
+            // 3. 模型选择按钮（主模型 / 融合模型 A）
             const fileBtn = document.createElement("button");
             fileBtn.type = "button";
             fileBtn.className = "bz-omni-file" + (slot.file ? "" : " is-empty");
@@ -972,32 +1195,57 @@ function mountOmniPanel(node) {
             fileBtn.title = slot.file || meta.placeholder;
             fileBtn.addEventListener("click", (e) => {
                 e.stopPropagation();
-                openModelPicker(slot, fileBtn, e);
+                openModelPicker(slot, fileBtn, e, "file");
             });
 
             // 4. 行内参数区
             const paramsEl = document.createElement("div");
             paramsEl.className = "bz-omni-params";
 
+            if (willSkipUnlinked) {
+                const skipTag = document.createElement("span");
+                skipTag.className = "bz-omni-tag is-unlinked-tip";
+                skipTag.textContent = "未连线·跳过";
+                skipTag.title = "该输出口未连接下游，运行时将零显存自动跳过";
+                paramsEl.appendChild(skipTag);
+            }
+
             if (slot.kind === "unet") {
-                const sel = document.createElement("select");
-                sel.className = "bz-omni-sel";
-                sel.title = "UNet 权重精度 / 剪枝类型";
-                const dtypes = catalog.weight_dtypes || DEFAULT_WEIGHT_DTYPES;
-                for (const dt of dtypes) {
-                    const opt = document.createElement("option");
-                    opt.value = dt;
-                    opt.textContent = dt;
-                    if ((slot.dtype || "default") === dt) opt.selected = true;
-                    sel.appendChild(opt);
+                const isGguf = String(slot.file || "").toLowerCase().endsWith(".gguf");
+                if (isGguf) {
+                    const gTag = document.createElement("span");
+                    gTag.className = "bz-omni-tag is-gguf";
+                    gTag.textContent = "GGUF";
+                    gTag.title = "自动调用 ComfyUI-GGUF 量化引擎加载";
+                    paramsEl.appendChild(gTag);
+                } else {
+                    const sel = document.createElement("select");
+                    sel.className = "bz-omni-sel";
+                    sel.style.maxWidth = "96px";
+                    sel.title = "UNet 权重精度 / 剪枝类型";
+                    const dtypes = catalog.weight_dtypes || DEFAULT_WEIGHT_DTYPES;
+                    for (const dt of dtypes) {
+                        const opt = document.createElement("option");
+                        opt.value = dt;
+                        opt.textContent = dt;
+                        if ((slot.dtype || "default") === dt) opt.selected = true;
+                        sel.appendChild(opt);
+                    }
+                    sel.addEventListener("change", (e) => {
+                        e.stopPropagation();
+                        slot.dtype = sel.value;
+                        persistSlots();
+                    });
+                    paramsEl.appendChild(sel);
                 }
-                sel.addEventListener("change", (e) => {
-                    e.stopPropagation();
-                    slot.dtype = sel.value;
-                    persistSlots();
-                });
-                paramsEl.appendChild(sel);
             } else if (slot.kind === "clip") {
+                const isGguf = String(slot.file || "").toLowerCase().endsWith(".gguf");
+                if (isGguf) {
+                    const gTag = document.createElement("span");
+                    gTag.className = "bz-omni-tag is-gguf";
+                    gTag.textContent = "GGUF";
+                    paramsEl.appendChild(gTag);
+                }
                 const sel = document.createElement("select");
                 sel.className = "bz-omni-sel";
                 sel.title = "CLIP 架构类型（默认自动识别）";
@@ -1048,17 +1296,22 @@ function mountOmniPanel(node) {
             } else if (slot.kind === "checkpoint") {
                 const tag = document.createElement("span");
                 tag.className = "bz-omni-tag is-ckpt-route";
-                const fills = [];
-                if (!coreOcc.has(0)) fills.push("模");
-                if (!coreOcc.has(1)) fills.push("CLIP");
-                if (!coreOcc.has(2)) fills.push("VAE");
-                tag.textContent = fills.length ? `补齐 ${fills.join("/")}` : "已被独立覆盖";
-                tag.title = "Checkpoint 自动补齐未被独立槽占用的核心输出口（模型 / CLIP / 视频VAE）";
+                if (hasDedicatedCkptPorts(slot)) {
+                    tag.textContent = "独立3口";
+                    tag.title = "专用输出口：CKPT 模型 / CKPT CLIP / CKPT VAE，不占用核心槽位";
+                } else {
+                    const fills = [];
+                    if (!coreOcc.has(0)) fills.push("模");
+                    if (!coreOcc.has(1)) fills.push("CLIP");
+                    if (!coreOcc.has(2)) fills.push("VAE");
+                    tag.textContent = fills.length ? `补齐 ${fills.join("/")}` : "已被独立覆盖";
+                    tag.title = "旧版 Checkpoint 槽：自动补齐未被独立槽占用的核心输出口";
+                }
                 paramsEl.appendChild(tag);
             }
 
             // 5. 清空 / 删除按钮
-            const isRemovable = slot.port >= 4 || slot.kind === "checkpoint";
+            const isRemovable = slot.port >= 4 || slot.kind === "checkpoint" || slot.kind === "merge";
             const delBtn = document.createElement("button");
             delBtn.type = "button";
             delBtn.className = "bz-omni-del";
@@ -1075,41 +1328,110 @@ function mountOmniPanel(node) {
                 persistSlots();
             });
 
-            row.append(sw, kindBtn, fileBtn, paramsEl, delBtn);
+            if (slot.kind === "merge") {
+                const line1 = document.createElement("div");
+                line1.className = "bz-omni-row-line";
+                line1.append(sw, kindBtn, fileBtn, paramsEl, delBtn);
+
+                const line2 = document.createElement("div");
+                line2.className = "bz-omni-row-line";
+
+                const bTag = document.createElement("span");
+                bTag.className = "bz-omni-merge-btag";
+                bTag.textContent = "+ 模型B";
+
+                const fileBBtn = document.createElement("button");
+                fileBBtn.type = "button";
+                fileBBtn.className = "bz-omni-file" + (slot.file_b ? "" : " is-empty");
+                fileBBtn.textContent = slot.file_b ? shortFileName(slot.file_b) : "点击选择模型 B（UNet / CKPT）…";
+                fileBBtn.title = slot.file_b || "点击选择待融合的模型 B";
+                fileBBtn.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    openModelPicker(slot, fileBBtn, e, "file_b");
+                });
+
+                const ratioWrap = document.createElement("label");
+                ratioWrap.className = "bz-omni-ratio-wrap";
+                ratioWrap.title = "模型 B 融合权重比例（0.00 = 纯模型 A，0.50 = 各半，1.00 = 纯模型 B）";
+                ratioWrap.addEventListener("click", (e) => e.stopPropagation());
+
+                const ratioLbl = document.createElement("span");
+                ratioLbl.textContent = "比例";
+
+                const ratioInput = document.createElement("input");
+                ratioInput.type = "number";
+                ratioInput.className = "bz-omni-ratio";
+                ratioInput.min = "0";
+                ratioInput.max = "1";
+                ratioInput.step = "0.05";
+                ratioInput.value = String(Number(slot.merge_ratio ?? 0.5).toFixed(2));
+                ratioInput.addEventListener("click", (e) => e.stopPropagation());
+                ratioInput.addEventListener("change", (e) => {
+                    e.stopPropagation();
+                    const v = parseFloat(ratioInput.value);
+                    slot.merge_ratio = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5;
+                    ratioInput.value = slot.merge_ratio.toFixed(2);
+                    persistSlots();
+                });
+
+                ratioWrap.append(ratioLbl, ratioInput);
+                line2.append(bTag, fileBBtn, ratioWrap);
+                row.append(line1, line2);
+            } else {
+                row.append(sw, kindBtn, fileBtn, paramsEl, delBtn);
+            }
             listEl.appendChild(row);
         }
 
         // 更新顶栏激活胶囊
-        if (activeCount > 0) {
+        const effectiveActive = activeCount - skippedUnlinkedCount;
+        if (effectiveActive > 0) {
             statusPill.className = "bz-omni-status";
-            statusPill.innerHTML = `<span class="bz-omni-status-dot"></span><span>${activeCount} 槽激活</span>`;
+            statusPill.innerHTML = `<span class="bz-omni-status-dot"></span><span>${effectiveActive} 槽加载</span>`;
+        } else if (activeCount > 0) {
+            statusPill.className = "bz-omni-status is-idle";
+            statusPill.innerHTML = `<span class="bz-omni-status-dot"></span><span>待连线</span>`;
         } else {
             statusPill.className = "bz-omni-status is-idle";
             statusPill.innerHTML = `<span class="bz-omni-status-dot"></span><span>待选模型</span>`;
         }
 
-        // 达到扩展上限时禁用非 Checkpoint 追加按钮
-        const extraFull = getExtraSlotsCount(slots) >= MAX_EXTRA_SLOTS;
+        // 达到扩展上限时按剩余端口数禁用对应追加按钮（单口需 1 口，Checkpoint 需 3 口）
+        const usedExtraN = getUsedExtraPortCount(slots);
+        const freeExtraN = MAX_EXTRA_SLOTS - usedExtraN;
         for (const item of addButtons) {
-            if (item.kind !== "checkpoint") {
-                item.btn.disabled = extraFull;
-                item.btn.title = extraFull ? `最多支持 ${MAX_EXTRA_SLOTS} 个扩展输出槽` : `追加一个扩展 ${KIND_META[item.kind].label} 槽位`;
+            if (item.kind === "checkpoint") {
+                const noSpace = freeExtraN < 3;
+                item.btn.disabled = noSpace;
+                item.btn.title = noSpace
+                    ? `剩余扩展输出口不足 3 个（最多 ${MAX_EXTRA_SLOTS} 个扩展口）`
+                    : "追加 Checkpoint 整包槽（自动新增专用 模型 / CLIP / VAE 输出口）";
+            } else if (item.kind === "merge") {
+                const noSpace = freeExtraN < 1;
+                item.btn.disabled = noSpace;
+                item.btn.title = noSpace
+                    ? `最多支持 ${MAX_EXTRA_SLOTS} 个扩展输出口`
+                    : "追加大模型实时融合槽（支持流式低内存 / 原生补丁双模式）";
             } else {
-                item.btn.title = "追加 Checkpoint 整包槽（自动补齐空缺的模型 / CLIP / VAE 口）";
+                const noSpace = freeExtraN < 1;
+                item.btn.disabled = noSpace;
+                item.btn.title = noSpace
+                    ? `最多支持 ${MAX_EXTRA_SLOTS} 个扩展输出口`
+                    : `追加一个扩展 ${KIND_META[item.kind].label} 槽位`;
             }
         }
 
         // 更新底部控制台路由摘要
         const parts = [];
         if (activeCount === 0) {
-            parts.push("点击任意槽位选择模型，可仅启 1 个独立运行，未选槽零显存跳过");
+            parts.push("点击槽位选模，内置 GGUF / 自动防爆显存 / 未连线自动跳过");
         } else {
-            parts.push(`已就绪 ${activeCount} 槽`);
-            if (autoClipNotes.length) parts.push(`智能识别 ${autoClipNotes[0]}`);
-            if (ckptActive) parts.push("CKPT 自动补齐空缺口（独立槽优先覆盖）");
-            const extraN = getExtraSlotsCount(slots);
-            if (extraN > 0) parts.push(`含 ${extraN} 个扩展输出口`);
-            parts.push("未启用槽位零显存跳过");
+            parts.push(`就绪 ${effectiveActive}/${activeCount} 槽`);
+            if (skippedUnlinkedCount > 0) parts.push(`已跳过 ${skippedUnlinkedCount} 个未连线口`);
+            if (mergeCount > 0) parts.push(`${mergeCount} 槽自动流式融合`);
+            if (autoClipNotes.length) parts.push(`识别 ${autoClipNotes[0]}`);
+            if (ckptDedicatedActive) parts.push("CKPT 3口独立");
+            if (ckptLegacyActive) parts.push("旧版 CKPT 补齐");
         }
         consoleMsg.textContent = parts.join(" · ");
     }
@@ -1118,18 +1440,18 @@ function mountOmniPanel(node) {
     const domWidget = node.addDOMWidget("omni_hub_ui", "omni_hub_ui", root, {
         serialize: false,
         hideOnZoom: false,
-        getMinHeight: () => calcPanelHeight(slots.length),
+        getMinHeight: () => calcPanelHeight(slots),
     });
 
-    domWidget.computeSize = (w) => [Math.max(MIN_WIDTH, w || DEFAULT_WIDTH), calcPanelHeight(slots.length)];
+    domWidget.computeSize = (w) => [Math.max(MIN_WIDTH, w || DEFAULT_WIDTH), calcPanelHeight(slots)];
     domWidget.computeLayoutSize = () => {
-        const h = calcPanelHeight(slots.length);
+        const h = calcPanelHeight(slots);
         return { minWidth: MIN_WIDTH, minHeight: h, maxHeight: h };
     };
 
     function fitNodeSize() {
         const targetW = Math.max(MIN_WIDTH, Number(node.properties.bzOmniWidth) || DEFAULT_WIDTH);
-        const panelH = calcPanelHeight(slots.length);
+        const panelH = calcPanelHeight(slots);
         const slotCount = Math.max(4, node.outputs?.length || 4);
         const portHeaderH = Math.max(30, slotCount * 20 + 26);
         const targetH = Math.max(panelH + portHeaderH + 10, 280);
@@ -1171,12 +1493,20 @@ function mountOmniPanel(node) {
     node.onConfigure = function () {
         if (origOnConfigure) origOnConfigure.apply(this, arguments);
         const raw = this.properties?.bzOmniSlots ?? cfgWidget?.value;
-        slots = normalizeSlots(raw);
+        slots = parseConfigState(raw).slots;
         if (cfgWidget) cfgWidget.value = JSON.stringify(slots);
         syncNodeOutputs(this, slots);
         render();
         fitNodeSize();
         app.graph?.setDirtyCanvas?.(true, true);
+    };
+
+    // 连线变更时实时更新“未连线·跳过”状态显示
+    const origOnConnChange = node.onConnectionsChange;
+    node.onConnectionsChange = function () {
+        const r = origOnConnChange?.apply(this, arguments);
+        render();
+        return r;
     };
 
     // 初次挂载

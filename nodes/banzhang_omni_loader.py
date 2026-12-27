@@ -5,9 +5,8 @@
 将 ComfyUI 原生「UNet加载器」「加载CLIP」「视频VAE」「音频VAE」「Checkpoint加载器（简易）」
 五合一：
   - 不限制模型是否齐全，任意单模型可独立运行，未启用或未选文件的槽位零显存跳过；
-  - 固定 4 个核心输出口（模型 / CLIP / 视频VAE / 音频VAE），Checkpoint 自动补齐空缺，
-    独立槽位优先覆盖，增删扩展槽不破坏既有连线；
-  - 支持动态追加最多 8 个扩展槽位（UNet / CLIP / VAE / Checkpoint）；
+  - 固定 4 个核心输出口（模型 / CLIP / 视频VAE / 音频VAE），增删扩展槽不破坏既有连线；
+  - 支持动态追加最多 12 个扩展输出口（UNet / CLIP / VAE 各占 1 口，Checkpoint 整包独占 3 口：模型 / CLIP / VAE，不与独立槽争抢核心口；同时兼容旧工作流中的核心口补齐模式）；
   - CLIP 架构支持自动识别（覆盖当前 ComfyUI 全部 CLIPType）与手动覆写；
   - 底层 100% 委托 ComfyUI 原生加载器与显存管理，兼容 W6A8 / INT8 / FP8 / BF16 / TAESD。
 ================================================================================
@@ -20,6 +19,17 @@ import comfy.sd
 import folder_paths
 import nodes as comfy_nodes
 
+from ..core.banzhang_omni_engine import (
+    apply_vram_offload,
+    find_linked_output_ports,
+    has_gguf_support,
+    is_gguf_file,
+    list_gguf_files,
+    load_gguf_clip,
+    load_gguf_unet,
+    load_merged_model,
+)
+
 try:
     from aiohttp import web
     from server import PromptServer
@@ -28,7 +38,7 @@ except Exception:
     PromptServer = None
 
 
-MAX_EXTRA_SLOTS = 8
+MAX_EXTRA_SLOTS = 12
 TOTAL_OUTPUTS = 4 + MAX_EXTRA_SLOTS
 
 WEIGHT_DTYPES = ("default", "fp8_e4m3fn", "fp8_e4m3fn_fast", "fp8_e5m2")
@@ -208,31 +218,63 @@ def _safe_vae_list():
         return _safe_file_list("vae")
 
 
+def _merge_unique_sorted(*lists):
+    seen = set()
+    out = []
+    for lst in lists:
+        for item in lst or ():
+            if item not in seen:
+                seen.add(item)
+                out.append(item)
+    return sorted(out)
+
+
 def build_catalog():
-    """汇总前端选模弹窗所需的全部模型清单与选项枚举。"""
+    """汇总前端选模弹窗所需的全部模型清单与选项枚举（含 GGUF 与融合模型清单）。"""
+    unets = _merge_unique_sorted(_safe_file_list("diffusion_models"), list_gguf_files("unet"))
+    clips = _merge_unique_sorted(_safe_file_list("text_encoders"), list_gguf_files("clip"))
+    vaes = _safe_vae_list()
+    ckpts = _safe_file_list("checkpoints")
+    merge_list = list(unets) + [f"[CKPT] {c}" for c in ckpts]
     return {
-        "unet": _safe_file_list("diffusion_models"),
-        "clip": _safe_file_list("text_encoders"),
-        "vae": _safe_vae_list(),
-        "checkpoint": _safe_file_list("checkpoints"),
+        "unet": unets,
+        "clip": clips,
+        "vae": vaes,
+        "checkpoint": ckpts,
+        "merge": merge_list,
         "clip_types": get_available_clip_types(),
         "weight_dtypes": list(WEIGHT_DTYPES),
         "clip_devices": list(CLIP_DEVICES),
+        "gguf_available": has_gguf_support(),
     }
 
 
-def _parse_slots(raw):
+def _parse_config(raw):
+    """解析 slots_config，同时兼容旧版数组格式与新版 {slots, only_linked} 对象格式。"""
     if isinstance(raw, list):
-        return [s for s in raw if isinstance(s, dict)]
+        return [s for s in raw if isinstance(s, dict)], True
+    if isinstance(raw, dict):
+        arr = raw.get("slots")
+        slots = [s for s in arr if isinstance(s, dict)] if isinstance(arr, list) else json.loads(DEFAULT_SLOTS_CONFIG)
+        return slots, bool(raw.get("only_linked", True))
     if not raw or not isinstance(raw, str):
-        return json.loads(DEFAULT_SLOTS_CONFIG)
+        return json.loads(DEFAULT_SLOTS_CONFIG), True
     try:
         data = json.loads(raw)
         if isinstance(data, list):
-            return [s for s in data if isinstance(s, dict)]
+            return [s for s in data if isinstance(s, dict)], True
+        if isinstance(data, dict):
+            arr = data.get("slots")
+            slots = [s for s in arr if isinstance(s, dict)] if isinstance(arr, list) else json.loads(DEFAULT_SLOTS_CONFIG)
+            return slots, bool(data.get("only_linked", True))
     except Exception:
         pass
-    return json.loads(DEFAULT_SLOTS_CONFIG)
+    return json.loads(DEFAULT_SLOTS_CONFIG), True
+
+
+def _parse_slots(raw):
+    slots, _ = _parse_config(raw)
+    return slots
 
 
 def _is_empty_file(name):
@@ -240,10 +282,21 @@ def _is_empty_file(name):
     return (not s) or s.lower() in ("none", "未选择", "关闭")
 
 
-def _load_unet(file_name, dtype="default"):
-    dtype_val = dtype if dtype in WEIGHT_DTYPES else "default"
-    loader = comfy_nodes.UNETLoader()
-    return loader.load_unet(file_name, dtype_val)[0]
+def _safe_float(val, default=0.0):
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _load_unet(file_name, dtype="default", offload_gb=0.0):
+    if is_gguf_file(file_name):
+        model = load_gguf_unet(file_name)
+    else:
+        dtype_val = dtype if dtype in WEIGHT_DTYPES else "default"
+        loader = comfy_nodes.UNETLoader()
+        model = loader.load_unet(file_name, dtype_val)[0]
+    return apply_vram_offload(model, offload_gb)
 
 
 def _load_clip(file_name, clip_type="auto", device="default"):
@@ -252,47 +305,92 @@ def _load_clip(file_name, clip_type="auto", device="default"):
     if resolved_type not in avail:
         resolved_type = infer_clip_type(file_name, avail)
     dev = device if device in CLIP_DEVICES else "default"
+    if is_gguf_file(file_name):
+        return load_gguf_clip(file_name, clip_type=resolved_type, device=dev), resolved_type
     loader = comfy_nodes.CLIPLoader()
     return loader.load_clip(file_name, type=resolved_type, device=dev)[0], resolved_type
 
 
 def _load_vae(file_name):
+    # 若选中的是 LiveVAE 权重（H3/Wan2.2），自动走流式引擎并配对同目录 encoder/decoder
+    try:
+        full_path = folder_paths.get_full_path("vae", file_name)
+        if full_path:
+            from ..core.banzhang_livevae_engine import load_livevae_from_path
+            lv = load_livevae_from_path(full_path, auto_pair=True, backend="auto")
+            if lv is not None:
+                return lv
+    except Exception as exc:
+        print(f"⚠️ [万能模型中枢] LiveVAE 探测/加载失败，回退官方 VAELoader: {exc}")
     loader = comfy_nodes.VAELoader()
     return loader.load_vae(file_name)[0]
 
 
-def _load_checkpoint(file_name):
+def _load_checkpoint(file_name, offload_gb=0.0):
     loader = comfy_nodes.CheckpointLoaderSimple()
-    return loader.load_checkpoint(file_name)
+    ckpt_model, ckpt_clip, ckpt_vae = loader.load_checkpoint(file_name)
+    ckpt_model = apply_vram_offload(ckpt_model, offload_gb)
+    return ckpt_model, ckpt_clip, ckpt_vae
 
 
-def execute_omni_slots(slots, loaders=None):
+def _load_merge(file_a, file_b, ratio=0.5, mode="stream", dtype="default", offload_gb=0.0):
+    dtype_val = dtype if dtype in WEIGHT_DTYPES else "default"
+    return load_merged_model(
+        file_a=file_a,
+        file_b=file_b,
+        ratio=ratio,
+        mode="stream",
+        dtype=dtype_val,
+        offload_gb=offload_gb,
+    )
+
+
+def _call_loader_compat(fn, *args, **kwargs):
+    """兼容外部单元测试注入的旧版简化 loader 签名。"""
+    try:
+        return fn(*args, **kwargs)
+    except TypeError:
+        return fn(*args)
+
+
+def execute_omni_slots(slots, loaders=None, linked_ports=None, only_linked=True):
     """按槽位配置路由并加载模型，返回长度为 TOTAL_OUTPUTS 的输出元组。
 
     规则：
     - 索引 0..3 为固定核心输出口：模型(MODEL)、CLIP(CLIP)、视频/主VAE(VAE)、音频/副VAE(VAE)。
-    - 索引 4..11 为动态扩展输出口。
+    - 索引 4..15 为动态扩展输出口（支持 UNet / CLIP / VAE / Checkpoint 专用3口 / 模型融合）。
     - 关闭开关或未选文件的槽位零显存跳过，输出 None。
-    - Checkpoint 槽自动填充未被独立槽位占用的核心 0/1/2 口；独立槽位优先覆盖。
+    - 开启 only_linked 且存在连线拓扑信息时，未连接下游的输出口自动零显存跳过。
+    - 带专用 ports([p_model, p_clip, p_vae]) 的 Checkpoint 槽直接输出到这 3 个独立端口，不与核心槽争抢。
+    - 兼容旧工作流：无 ports 的旧 Checkpoint 槽（port=-1）仍按「独立槽优先、补齐 0/1/2 空缺」写入。
     """
     fn_unet = (loaders or {}).get("unet", _load_unet)
     fn_clip = (loaders or {}).get("clip", _load_clip)
     fn_vae = (loaders or {}).get("vae", _load_vae)
     fn_ckpt = (loaders or {}).get("checkpoint", _load_checkpoint)
+    fn_merge = (loaders or {}).get("merge", _load_merge)
 
+    check_links = bool(only_linked) and (linked_ports is not None)
     outputs = [None] * TOTAL_OUTPUTS
     occupied = set()
     active_ckpts = []
     next_extra = 4
+    skipped_unlinked = 0
 
-    # 第一遍：加载所有启用的独立模型槽（UNet / CLIP / VAE），记录实际占用的核心端口
+    # 第一遍：加载所有启用的独立模型槽（UNet / CLIP / VAE / 模型融合），记录实际占用的核心端口
     for slot in slots:
         if not slot.get("on", True):
             continue
         kind = str(slot.get("kind", "")).strip().lower()
         file_name = str(slot.get("file", "")).strip()
-        if _is_empty_file(file_name):
-            continue
+        file_b = str(slot.get("file_b", "")).strip()
+
+        if kind == "merge":
+            if _is_empty_file(file_name) and _is_empty_file(file_b):
+                continue
+        else:
+            if _is_empty_file(file_name):
+                continue
 
         if kind == "checkpoint":
             active_ckpts.append(slot)
@@ -319,8 +417,19 @@ def execute_omni_slots(slots, loaders=None):
         if port < 0 or port >= TOTAL_OUTPUTS:
             continue
 
+        if check_links and port not in linked_ports:
+            occupied.add(port)
+            skipped_unlinked += 1
+            if port >= next_extra:
+                next_extra = port + 1
+            continue
+
+        offload_gb = _safe_float(slot.get("vram_offload_gb", 0.0), 0.0)
+
         if kind == "unet":
-            outputs[port] = fn_unet(file_name, slot.get("dtype", "default"))
+            outputs[port] = _call_loader_compat(
+                fn_unet, file_name, slot.get("dtype", "default"), offload_gb=offload_gb
+            )
             occupied.add(port)
         elif kind == "clip":
             clip_res = fn_clip(file_name, slot.get("clip_type", "auto"), slot.get("device", "default"))
@@ -329,32 +438,75 @@ def execute_omni_slots(slots, loaders=None):
         elif kind == "vae":
             outputs[port] = fn_vae(file_name)
             occupied.add(port)
+        elif kind == "merge":
+            ratio = _safe_float(slot.get("merge_ratio", 0.5), 0.5)
+            mode = str(slot.get("merge_mode", "stream") or "stream").strip().lower()
+            outputs[port] = _call_loader_compat(
+                fn_merge,
+                "" if _is_empty_file(file_name) else file_name,
+                "" if _is_empty_file(file_b) else file_b,
+                ratio=ratio,
+                mode=mode,
+                dtype=slot.get("dtype", "default"),
+                offload_gb=offload_gb,
+            )
+            occupied.add(port)
 
         if port >= next_extra:
             next_extra = port + 1
 
-    # 第二遍：加载启用的 Checkpoint 整包，按「独立槽优先、Checkpoint 补齐空缺」写入 0/1/2
+    # 第二遍：加载启用的 Checkpoint 整包
+    # - 新版带专用 ports=[p_model, p_clip, p_vae]：独立输出到专用 3 口，不与核心槽冲突
+    # - 兼容旧版无 ports（port=-1）：按「独立槽优先、Checkpoint 补齐空缺」写入 0/1/2
     for slot in active_ckpts:
         file_name = str(slot.get("file", "")).strip()
         if _is_empty_file(file_name):
             continue
-        ckpt_model, ckpt_clip, ckpt_vae = fn_ckpt(file_name)
-        if 0 not in occupied:
-            outputs[0] = ckpt_model
-            occupied.add(0)
-        if 1 not in occupied:
-            outputs[1] = ckpt_clip
-            occupied.add(1)
-        if 2 not in occupied:
-            outputs[2] = ckpt_vae
-            occupied.add(2)
-        # 若用户在扩展槽位也放了 Checkpoint，端口只走 0/1/2 整包语义，避免单口类型歧义
+        raw_ports = slot.get("ports")
+        has_dedicated = (
+            isinstance(raw_ports, (list, tuple))
+            and len(raw_ports) == 3
+            and all(isinstance(p, int) and 0 <= p < TOTAL_OUTPUTS for p in raw_ports)
+        )
+        if has_dedicated:
+            target_ports = list(raw_ports)
+        else:
+            target_ports = [p for p in (0, 1, 2) if p not in occupied]
+
+        if not target_ports:
+            continue
+        if check_links and not any(p in linked_ports for p in target_ports):
+            occupied.update(target_ports)
+            skipped_unlinked += 1
+            continue
+
+        offload_gb = _safe_float(slot.get("vram_offload_gb", 0.0), 0.0)
+        ckpt_model, ckpt_clip, ckpt_vae = _call_loader_compat(fn_ckpt, file_name, offload_gb=offload_gb)
+        if has_dedicated:
+            p_model, p_clip, p_vae = raw_ports
+            outputs[p_model] = ckpt_model
+            outputs[p_clip] = ckpt_clip
+            outputs[p_vae] = ckpt_vae
+            occupied.update((p_model, p_clip, p_vae))
+        else:
+            if 0 not in occupied:
+                outputs[0] = ckpt_model
+                occupied.add(0)
+            if 1 not in occupied:
+                outputs[1] = ckpt_clip
+                occupied.add(1)
+            if 2 not in occupied:
+                outputs[2] = ckpt_vae
+                occupied.add(2)
+
+    if skipped_unlinked > 0:
+        print(f"[万能模型中枢] ⚡ 仅连线加载模式：已自动跳过 {skipped_unlinked} 个未连线槽位（零显存/零内存）")
 
     return tuple(outputs)
 
 
 class BanzhangOmniModelLoader:
-    """📦 万能模型中枢（UNet / CLIP / 视频VAE / 音频VAE / Checkpoint 五合一）"""
+    """📦 万能模型中枢（UNet / CLIP / 视频VAE / 音频VAE / Checkpoint / 融合 六合一）"""
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -368,34 +520,29 @@ class BanzhangOmniModelLoader:
                         "tooltip": "由前端万能模型中枢面板自动维护的 JSON 槽位配置",
                     },
                 ),
-            }
+            },
+            "hidden": {
+                "prompt": "PROMPT",
+                "unique_id": "UNIQUE_ID",
+            },
         }
 
     RETURN_TYPES = ("MODEL", "CLIP", "VAE", "VAE") + (ANY_TYPE,) * MAX_EXTRA_SLOTS
-    RETURN_NAMES = (
-        "模型",
-        "CLIP",
-        "视频 VAE",
-        "音频 VAE",
-        "扩展 1",
-        "扩展 2",
-        "扩展 3",
-        "扩展 4",
-        "扩展 5",
-        "扩展 6",
-        "扩展 7",
-        "扩展 8",
+    RETURN_NAMES = ("模型", "CLIP", "视频 VAE", "音频 VAE") + tuple(
+        f"扩展 {i}" for i in range(1, MAX_EXTRA_SLOTS + 1)
     )
     FUNCTION = "load_models"
     CATEGORY = "👨‍🏫班长/模型优化"
     DESCRIPTION = (
-        "五合一万能模型加载中枢：整合 UNet、CLIP（支持全部架构自动识别）、视频 VAE、音频 VAE "
-        "与 Checkpoint 简易整包。任意单模型可独立运行，未启用槽位零显存跳过，支持随时动态追加扩展槽位。"
+        "万能模型中枢：整合 UNet（自动兼容 GGUF）、CLIP（自动兼容 GGUF 与全架构识别）、视频 VAE、"
+        "音频 VAE、Checkpoint 整包与大模型融合。"
+        "内置全自动防爆显存护航、自动跳过未连线槽位、自动流式低内存融合，零额外开关。"
     )
 
-    def load_models(self, slots_config):
-        slots = _parse_slots(slots_config)
-        return execute_omni_slots(slots)
+    def load_models(self, slots_config, prompt=None, unique_id=None):
+        slots, _ = _parse_config(slots_config)
+        linked_ports = find_linked_output_ports(prompt, unique_id)
+        return execute_omni_slots(slots, linked_ports=linked_ports, only_linked=True)
 
 
 # ── 单读 HTTP 目录接口（单路径单 method，符合路由冲突铁律） ──

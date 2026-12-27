@@ -106,7 +106,7 @@ export function installStageFlowUI(ui) {
 
   const flow = installStageFlow({
     graph: app.graph, container: wrap, node: ui.node,
-    onChange: (detected) => { paintPill(detected); paintRunBtn(); },
+    onChange: (detected) => { paintPill(detected); paintRunBtn(); ui.paintRenderRow?.(); },
     onSelect: (stage, previous) => {
       /* 选中＝时间轴切档：走 monitor 的 setStage 唯一写入口，
          后端 chain.stage 与拓扑从此同一份真值，不再双轨 */

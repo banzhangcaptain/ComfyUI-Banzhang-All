@@ -327,10 +327,10 @@ class FrameSequenceReader:
         self._index = 0
 
         if hasattr(frames, "批次"):
-            # 兼容本包 H3帧流（鸭子类型）：直接按批取 uint8，避免整段转 float32。
-            stream = frames.解() if hasattr(frames, "解") else frames
-            self.frame_estimate = int(getattr(stream, "帧数", 0))
-            self._batch_iter = iter(stream.批次(16))
+            # 兼容本包 H3帧流 / LiveVAE 帧流（FrameSink 鸭子类型）：
+            # 直接惰性按批消费 uint8，不调 frames.解() 预解整段，保持全链路 O(1) 内存。
+            self.frame_estimate = int(getattr(frames, "帧数", 0))
+            self._batch_iter = iter(frames.批次(16))
         elif isinstance(frames, torch.Tensor):
             self._tensor = frames
             self.frame_estimate = int(frames.shape[0])

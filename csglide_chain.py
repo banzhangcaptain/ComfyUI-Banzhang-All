@@ -5917,7 +5917,12 @@ try:
             body = await request.json()
             if not isinstance(body, dict):
                 raise ValueError("一采核验请求无效")
-            result = await _io(check_first_stage_archive, body.get("output"), body.get("source"))
+            result = await _io(
+                check_first_stage_archive,
+                body.get("output"),
+                body.get("source"),
+                allow_unverified=bool(body.get("allow_unverified")),
+            )
         except (TicketError, ValueError, TypeError) as exc:
             return _json({"error": str(exc)}, 400)
         return _json(result)
