@@ -81,6 +81,13 @@ Three ready-to-use workflows live in [`workflows/`](workflows/) — download a J
 
 ## Changelog
 
+### v2.3.0 — 2026-12-28
+
+- New: **UltraVSR / ReCaVSR out-of-the-box packaging** — bundles `_recavsr/` with its licenses, lazy-loads optional `av` / `triton` dependencies and auto-degrades on older ComfyUI or missing `comfy-kitchen`, so the node registers cleanly everywhere.
+- Improved: **ReCaVSR lossless acceleration** — WDDM-safe 72% VRAM budget, rectangular `1×2` / `2×1` tiling with Triton JIT cache reuse, fp16 wavelet color-match batching and sharpness control.
+- Fixed: **release import-integrity gate** — added `_recavsr` to the whitelist, corrected two-level relative import detection and repaired three leftover `core/` import links.
+- Updated: standard three-pass workflow to the 1227 version, and the Quark model mirror link.
+
 ### v2.2.9 — 2026-12-27
 
 - New: **H3 Spectral Tracing** — 2D-DCT coarse-to-fine frequency acceleration with zero audio drift and automatic passthrough for redraws, masks, first/last frames and ControlNet.
@@ -337,6 +344,13 @@ Please open a GitHub Issue and include your ComfyUI version plus the last lines 
 [`workflows/`](workflows/) 目录提供三个成品工作流，下载 JSON 直接拖进 ComfyUI 即可使用：标准三采、Tela 三采引擎、ACE Music 一键流。
 
 ## 更新日志
+
+### v2.3.0 — 2026-12-28
+
+- 新增：**终极流式超分 / ReCaVSR 开箱即用** —— 随包分发 `_recavsr/` 与许可，`av` / `triton` 改为运行期懒加载，旧版 ComfyUI 或缺 `comfy-kitchen` 时自动降级，外部用户也能正常注册节点。
+- 改进：**ReCaVSR 无损加速** —— WDDM 72% 显存甜点预算、`1×2` / `2×1` 矩形分块与 Triton JIT 缓存复用、fp16 小波校色批处理与细节锐度控制。
+- 修复：**发布导入完整性闸门** —— 白名单补入 `_recavsr`，修正二级相对导入漏检，并修复 3 处 `core/` 归位遗留断链。
+- 更新：标准三采工作流至 1227 版，夸克模型网盘链接已更新。
 
 ### v2.2.9 — 2026-12-27
 
