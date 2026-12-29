@@ -1,8 +1,8 @@
 {
   "id": "c4846602-814d-4206-b18f-9af06afd93b1",
   "revision": 0,
-  "last_node_id": 1030,
-  "last_link_id": 1364,
+  "last_node_id": 1065,
+  "last_link_id": 1392,
   "nodes": [
     {
       "id": 253,
@@ -16,7 +16,7 @@
         58
       ],
       "flags": {},
-      "order": 8,
+      "order": 7,
       "mode": 0,
       "properties": {
         "cnr_id": "comfy-core",
@@ -65,7 +65,7 @@
         90
       ],
       "flags": {},
-      "order": 9,
+      "order": 8,
       "mode": 0,
       "properties": {
         "cnr_id": "comfy-core",
@@ -168,11 +168,11 @@
         }
       ],
       "widgets_values": [
-        "{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0,\"segs\":{\"clip_0001\":{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0}},\"cur\":\"clip_0001\",\"ref_audio_seconds\":5,\"shared\":false,\"project_key\":\"uid:6a8a5540314949a69931596802a888b4\",\"chain\":{\"name\":\"\",\"clip\":\"clip_0001\"}}",
+        "{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0,\"segs\":{\"clip_0001\":{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0}},\"cur\":\"clip_0001\",\"ref_audio_seconds\":5,\"shared\":false,\"project_key\":\"uid:d105fa16a5d44437b74c9227413a39e9\",\"chain\":{\"name\":\"\",\"clip\":\"clip_0001\"}}",
         ""
       ],
       "widgets_values_named": {
-        "rack_data": "{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0,\"segs\":{\"clip_0001\":{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0}},\"cur\":\"clip_0001\",\"ref_audio_seconds\":5,\"shared\":false,\"project_key\":\"uid:6a8a5540314949a69931596802a888b4\",\"chain\":{\"name\":\"\",\"clip\":\"clip_0001\"}}",
+        "rack_data": "{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0,\"segs\":{\"clip_0001\":{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0}},\"cur\":\"clip_0001\",\"ref_audio_seconds\":5,\"shared\":false,\"project_key\":\"uid:d105fa16a5d44437b74c9227413a39e9\",\"chain\":{\"name\":\"\",\"clip\":\"clip_0001\"}}",
         "gmr_ui": ""
       }
     },
@@ -251,14 +251,14 @@
       ],
       "size": [
         396.29683575446495,
-        152
+        186
       ],
       "flags": {},
-      "order": 10,
+      "order": 9,
       "mode": 0,
       "properties": {
         "Node name for S&R": "BanZhang_LoRA_VramSafe",
-        "banzhang_lora_rows": "[{\"on\":true,\"file\":\"MiniMax-H3/4-6步电影高清化-v21.safetensors\",\"strength\":1,\"note\":\"\"}]",
+        "banzhang_lora_rows": "[{\"on\":false,\"file\":\"MiniMax-H3/4-6步电影高清化-v21.safetensors\",\"strength\":1,\"note\":\"\",\"profile\":\"auto\"},{\"on\":true,\"file\":\"MiniMax-H3/4-6步电影高清化-v22.safetensors\",\"strength\":1,\"note\":\"\"}]",
         "ue_properties": {
           "widget_ue_connectable": {},
           "input_ue_unconnectable": {},
@@ -277,18 +277,19 @@
           "name": "模型",
           "type": "MODEL",
           "links": [
-            1338
+            1338,
+            1369
           ]
         }
       ],
       "widgets_values": [
         "",
-        "[{\"on\":true,\"file\":\"MiniMax-H3/4-6步电影高清化-v21.safetensors\",\"strength\":1,\"note\":\"\"}]",
+        "[{\"on\":false,\"file\":\"MiniMax-H3/4-6步电影高清化-v21.safetensors\",\"strength\":1,\"note\":\"\",\"profile\":\"auto\"},{\"on\":true,\"file\":\"MiniMax-H3/4-6步电影高清化-v22.safetensors\",\"strength\":1,\"note\":\"\"}]",
         ""
       ],
       "widgets_values_named": {
         "lora面板": "",
-        "LoRA配置": "[{\"on\":true,\"file\":\"MiniMax-H3/4-6步电影高清化-v21.safetensors\",\"strength\":1,\"note\":\"\"}]",
+        "LoRA配置": "[{\"on\":false,\"file\":\"MiniMax-H3/4-6步电影高清化-v21.safetensors\",\"strength\":1,\"note\":\"\",\"profile\":\"auto\"},{\"on\":true,\"file\":\"MiniMax-H3/4-6步电影高清化-v22.safetensors\",\"strength\":1,\"note\":\"\"}]",
         "模型强度": ""
       }
     },
@@ -308,7 +309,7 @@
         "collapsed": true,
         "pinned": true
       },
-      "order": 15,
+      "order": 14,
       "mode": 0,
       "properties": {
         "cnr_id": "comfy-core",
@@ -355,8 +356,8 @@
         "disabled": false,
         "pinned": true
       },
-      "order": 17,
-      "mode": 2,
+      "order": 16,
+      "mode": 0,
       "properties": {
         "cnr_id": "comfy-core",
         "ver": "0.29.0",
@@ -407,8 +408,8 @@
         "disabled": false,
         "pinned": true
       },
-      "order": 16,
-      "mode": 2,
+      "order": 15,
+      "mode": 0,
       "properties": {
         "cnr_id": "comfy-core",
         "ver": "0.30.0",
@@ -502,7 +503,7 @@
           "name": "sigmas",
           "shape": 7,
           "type": "SIGMAS",
-          "link": 1354
+          "link": 1390
         }
       ],
       "outputs": [
@@ -518,21 +519,21 @@
         }
       ],
       "widgets_values": [
-        0,
+        1,
         "fixed",
-        18,
+        4,
         1,
         "lcm",
-        "beta",
+        "simple",
         1
       ],
       "widgets_values_named": {
-        "seed": 0,
+        "seed": 1,
         "control_after_generate": "fixed",
-        "steps": 18,
+        "steps": 4,
         "cfg": 1,
         "sampler_name": "lcm",
-        "scheduler": "beta",
+        "scheduler": "simple",
         "denoise": 1
       }
     },
@@ -550,7 +551,7 @@
       "flags": {
         "disabled": false
       },
-      "order": 22,
+      "order": 21,
       "mode": 0,
       "properties": {
         "Node name for S&R": "BanZhang_VRAM_Cleaner",
@@ -602,7 +603,7 @@
       "flags": {
         "pinned": true
       },
-      "order": 14,
+      "order": 13,
       "mode": 4,
       "properties": {
         "Node name for S&R": "BanZhang_SelfLiftMultiStage"
@@ -656,8 +657,8 @@
       "flags": {
         "disabled": false
       },
-      "order": 20,
-      "mode": 2,
+      "order": 19,
+      "mode": 0,
       "properties": {
         "Node name for S&R": "banzhangVideoCombine",
         "bz_node_w": 526,
@@ -765,7 +766,7 @@
       "flags": {
         "disabled": false
       },
-      "order": 25,
+      "order": 24,
       "mode": 0,
       "properties": {
         "Node name for S&R": "banzhangVideoCombine",
@@ -773,7 +774,7 @@
         "bz_info_fields": 11,
         "bz_video_only": false,
         "bz_painter_fps": 24,
-        "bz_painter_frames": 362,
+        "bz_painter_frames": 481,
         "bz_cinema_theme": "dark"
       },
       "inputs": [
@@ -851,7 +852,7 @@
         "collapsed": false,
         "disabled": false
       },
-      "order": 23,
+      "order": 22,
       "mode": 0,
       "properties": {
         "cnr_id": "comfy-core",
@@ -902,7 +903,7 @@
       "flags": {
         "disabled": false
       },
-      "order": 24,
+      "order": 23,
       "mode": 0,
       "properties": {
         "Node name for S&R": "BanZhang_H3VAEDecodeFast"
@@ -952,8 +953,8 @@
         "disabled": false,
         "pinned": true
       },
-      "order": 18,
-      "mode": 2,
+      "order": 17,
+      "mode": 0,
       "properties": {
         "Node name for S&R": "BanZhang_H3VAEDecodeFast"
       },
@@ -988,44 +989,6 @@
       }
     },
     {
-      "id": 497,
-      "type": "ManualSigmas",
-      "pos": [
-        4373.778749470056,
-        2789.5140597917907
-      ],
-      "size": [
-        241.77458588630634,
-        58
-      ],
-      "flags": {
-        "disabled": false,
-        "pinned": true
-      },
-      "order": 3,
-      "mode": 0,
-      "properties": {
-        "cnr_id": "comfy-core",
-        "ver": "0.42.0",
-        "Node name for S&R": "ManualSigmas"
-      },
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "SIGMAS",
-          "type": "SIGMAS",
-          "links": []
-        }
-      ],
-      "title": "6步pika必用",
-      "widgets_values": [
-        "1.0, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0.0"
-      ],
-      "widgets_values_named": {
-        "sigmas": "1.0, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0.0"
-      }
-    },
-    {
       "id": 507,
       "type": "CSGlideDeskCS",
       "pos": [
@@ -1039,7 +1002,7 @@
       "flags": {
         "pinned": true
       },
-      "order": 6,
+      "order": 5,
       "mode": 0,
       "properties": {
         "Node name for S&R": "CSGlideDeskCS",
@@ -1077,11 +1040,11 @@
         }
       ],
       "widgets_values": [
-        "{\"chain\":{\"name\":\"未命名工程 40\",\"clip\":\"clip_0001\",\"shot\":\"95e7mjf\"},\"global\":\"\",\"segs\":{\"clip_0001\":\"\"},\"alias\":false,\"presets\":[\"镜头缓慢推进，主体保持在画面中央\",\"手持感轻微晃动，环境光偏冷\",\"固定机位，人物从画面左侧入画\"],\"rewrite_system\":\"\",\"rewrite_model\":\"\",\"project_key\":\"uid:6a8a5540314949a69931596802a888b4\"}",
+        "{\"chain\":{\"name\":\"未命名工程 41\",\"clip\":\"clip_0001\",\"shot\":\"gzhez3b\"},\"global\":\"\",\"segs\":{\"clip_0001\":\"\"},\"alias\":false,\"presets\":[\"镜头缓慢推进，主体保持在画面中央\",\"手持感轻微晃动，环境光偏冷\",\"固定机位，人物从画面左侧入画\"],\"rewrite_system\":\"\",\"rewrite_model\":\"\",\"project_key\":\"uid:d105fa16a5d44437b74c9227413a39e9\"}",
         ""
       ],
       "widgets_values_named": {
-        "desk_data": "{\"chain\":{\"name\":\"未命名工程 40\",\"clip\":\"clip_0001\",\"shot\":\"95e7mjf\"},\"global\":\"\",\"segs\":{\"clip_0001\":\"\"},\"alias\":false,\"presets\":[\"镜头缓慢推进，主体保持在画面中央\",\"手持感轻微晃动，环境光偏冷\",\"固定机位，人物从画面左侧入画\"],\"rewrite_system\":\"\",\"rewrite_model\":\"\",\"project_key\":\"uid:6a8a5540314949a69931596802a888b4\"}",
+        "desk_data": "{\"chain\":{\"name\":\"未命名工程 41\",\"clip\":\"clip_0001\",\"shot\":\"gzhez3b\"},\"global\":\"\",\"segs\":{\"clip_0001\":\"\"},\"alias\":false,\"presets\":[\"镜头缓慢推进，主体保持在画面中央\",\"手持感轻微晃动，环境光偏冷\",\"固定机位，人物从画面左侧入画\"],\"rewrite_system\":\"\",\"rewrite_model\":\"\",\"project_key\":\"uid:d105fa16a5d44437b74c9227413a39e9\"}",
         "desk_ui": ""
       }
     },
@@ -1099,16 +1062,16 @@
       "flags": {
         "pinned": true
       },
-      "order": 13,
+      "order": 12,
       "mode": 0,
       "properties": {
         "Node name for S&R": "CSGlideCastCS",
         "gcast_project": {
-          "name": "未命名工程 40",
-          "uid": "6a8a5540314949a69931596802a888b4",
+          "name": "未命名工程 41",
+          "uid": "d105fa16a5d44437b74c9227413a39e9",
           "shots": [
             {
-              "id": "95e7mjf",
+              "id": "gzhez3b",
               "name": "",
               "state": {
                 "mode": "ref2va",
@@ -1158,24 +1121,24 @@
                 "chain": {
                   "name": "",
                   "clip": "",
-                  "shot": "95e7mjf"
+                  "shot": "gzhez3b"
                 },
                 "run_result": null
               }
             }
           ],
           "idx": 0,
-          "gen": 350
+          "gen": 351
         },
         "gcast_theme": "dark",
         "gcast_h": 1211,
         "gcast_run_mode": "all",
         "gcast_s3_mode": "video",
         "bzStageFlow": {
-          "sel": 16,
+          "sel": 2,
           "toggles": {
             "1": true,
-            "2": false,
+            "2": true,
             "4": true,
             "7": false,
             "8": true,
@@ -1189,12 +1152,7 @@
             "16": true
           }
         },
-        "bzMuteOrig": {
-          "276": 0,
-          "277": 0,
-          "467": 0,
-          "492": 0
-        },
+        "bzMuteOrig": {},
         "bzsHiddenRows": 5,
         "gcast_staged_vram": false
       },
@@ -1368,11 +1326,11 @@
         }
       ],
       "widgets_values": [
-        "{\"mode\":\"ref2va\",\"width\":576,\"height\":320,\"ratio\":\"16:9\",\"length\":243,\"pin_head\":0,\"pin_tail\":0,\"ref_image_size\":\"match\",\"ref_video_size\":768,\"ref_video_fps\":24,\"ref_scale_hd\":1,\"ref_encode_mode\":\"video\",\"ref_video_compress\":\"balanced\",\"pace\":2.5,\"prompt\":\"\",\"slots\":{\"first\":{},\"last\":{},\"images\":[{},{},{},{},{},{},{},{},{}],\"videos\":[{},{},{}],\"audios\":[{},{},{}]},\"cont\":{\"mode\":\"latent\"},\"push_whole\":false,\"chain\":{\"name\":\"未命名工程 40\",\"clip\":\"\",\"shot\":\"95e7mjf\"},\"run_result\":null,\"stage_flow\":{\"stages\":[{\"id\":2,\"kind\":\"latent\",\"enabled\":false,\"slot\":\"s1\",\"from\":[],\"members\":[\"276\",\"277\",\"467\",\"492\"],\"archive\":false},{\"id\":4,\"kind\":\"latent\",\"enabled\":true,\"slot\":\"s2\",\"from\":[2],\"members\":[\"341\",\"468\",\"469\",\"491\",\"973\"],\"archive\":false},{\"id\":16,\"kind\":\"video\",\"enabled\":true,\"slot\":\"s3\",\"from\":[4],\"members\":[\"1023\",\"1026\"],\"archive\":true}]}}",
+        "{\"mode\":\"ref2va\",\"width\":576,\"height\":320,\"ratio\":\"16:9\",\"length\":243,\"pin_head\":0,\"pin_tail\":0,\"ref_image_size\":\"match\",\"ref_video_size\":768,\"ref_video_fps\":24,\"ref_scale_hd\":1,\"ref_encode_mode\":\"video\",\"ref_video_compress\":\"balanced\",\"pace\":2.5,\"prompt\":\"\",\"slots\":{\"first\":{},\"last\":{},\"images\":[{},{},{},{},{},{},{},{},{}],\"videos\":[{},{},{}],\"audios\":[{},{},{}]},\"cont\":{\"mode\":\"latent\"},\"push_whole\":false,\"chain\":{\"name\":\"未命名工程 41\",\"clip\":\"\",\"shot\":\"gzhez3b\"},\"run_result\":null,\"stage_flow\":{\"stages\":[{\"id\":2,\"kind\":\"latent\",\"enabled\":true,\"slot\":\"s1\",\"from\":[],\"members\":[\"276\",\"277\",\"467\",\"492\"],\"archive\":false},{\"id\":4,\"kind\":\"latent\",\"enabled\":true,\"slot\":\"s2\",\"from\":[2],\"members\":[\"341\",\"468\",\"469\",\"491\",\"973\"],\"archive\":false},{\"id\":16,\"kind\":\"video\",\"enabled\":true,\"slot\":\"s3\",\"from\":[4],\"members\":[\"1023\",\"1026\"],\"archive\":true}]}}",
         ""
       ],
       "widgets_values_named": {
-        "h3_data": "{\"mode\":\"ref2va\",\"width\":576,\"height\":320,\"ratio\":\"16:9\",\"length\":243,\"pin_head\":0,\"pin_tail\":0,\"ref_image_size\":\"match\",\"ref_video_size\":768,\"ref_video_fps\":24,\"ref_scale_hd\":1,\"ref_encode_mode\":\"video\",\"ref_video_compress\":\"balanced\",\"pace\":2.5,\"prompt\":\"\",\"slots\":{\"first\":{},\"last\":{},\"images\":[{},{},{},{},{},{},{},{},{}],\"videos\":[{},{},{}],\"audios\":[{},{},{}]},\"cont\":{\"mode\":\"latent\"},\"push_whole\":false,\"chain\":{\"name\":\"未命名工程 40\",\"clip\":\"\",\"shot\":\"95e7mjf\"},\"run_result\":null,\"stage_flow\":{\"stages\":[{\"id\":2,\"kind\":\"latent\",\"enabled\":false,\"slot\":\"s1\",\"from\":[],\"members\":[\"276\",\"277\",\"467\",\"492\"],\"archive\":false},{\"id\":4,\"kind\":\"latent\",\"enabled\":true,\"slot\":\"s2\",\"from\":[2],\"members\":[\"341\",\"468\",\"469\",\"491\",\"973\"],\"archive\":false},{\"id\":16,\"kind\":\"video\",\"enabled\":true,\"slot\":\"s3\",\"from\":[4],\"members\":[\"1023\",\"1026\"],\"archive\":true}]}}",
+        "h3_data": "{\"mode\":\"ref2va\",\"width\":576,\"height\":320,\"ratio\":\"16:9\",\"length\":243,\"pin_head\":0,\"pin_tail\":0,\"ref_image_size\":\"match\",\"ref_video_size\":768,\"ref_video_fps\":24,\"ref_scale_hd\":1,\"ref_encode_mode\":\"video\",\"ref_video_compress\":\"balanced\",\"pace\":2.5,\"prompt\":\"\",\"slots\":{\"first\":{},\"last\":{},\"images\":[{},{},{},{},{},{},{},{},{}],\"videos\":[{},{},{}],\"audios\":[{},{},{}]},\"cont\":{\"mode\":\"latent\"},\"push_whole\":false,\"chain\":{\"name\":\"未命名工程 41\",\"clip\":\"\",\"shot\":\"gzhez3b\"},\"run_result\":null,\"stage_flow\":{\"stages\":[{\"id\":2,\"kind\":\"latent\",\"enabled\":true,\"slot\":\"s1\",\"from\":[],\"members\":[\"276\",\"277\",\"467\",\"492\"],\"archive\":false},{\"id\":4,\"kind\":\"latent\",\"enabled\":true,\"slot\":\"s2\",\"from\":[2],\"members\":[\"341\",\"468\",\"469\",\"491\",\"973\"],\"archive\":false},{\"id\":16,\"kind\":\"video\",\"enabled\":true,\"slot\":\"s3\",\"from\":[4],\"members\":[\"1023\",\"1026\"],\"archive\":true}]}}",
         "h3_ui": ""
       }
     },
@@ -1388,7 +1346,7 @@
         130
       ],
       "flags": {},
-      "order": 12,
+      "order": 11,
       "mode": 0,
       "properties": {
         "Node name for S&R": "BanZhang_H3_Dial",
@@ -1435,7 +1393,7 @@
       "flags": {
         "pinned": true
       },
-      "order": 19,
+      "order": 18,
       "mode": 0,
       "properties": {
         "Node name for S&R": "BanZhang_RouteSwitch"
@@ -1488,7 +1446,7 @@
         412
       ],
       "flags": {},
-      "order": 4,
+      "order": 3,
       "mode": 0,
       "properties": {
         "Node name for S&R": "BanzhangOmniModelLoader",
@@ -1557,7 +1515,7 @@
         674
       ],
       "flags": {},
-      "order": 21,
+      "order": 20,
       "mode": 0,
       "properties": {
         "bzH3UpProWidth": 580,
@@ -1567,19 +1525,19 @@
           "放大模型": "minimax_h3_latent_upscaler_2d_conv_v1_fp16.safetensors",
           "放大倍数": 1.6,
           "Sigma模式": "自定义序列",
-          "自定义Sigmas": "0.499, 0.248, 0.000",
-          "采样器": "euler",
+          "自定义Sigmas": "0.636, 0.318, 0.000",
+          "采样器": "dmad_renoise",
           "调度器": "beta",
           "步数": 2,
-          "去噪强度": 0.5,
-          "随机种子": 1085004236621348,
+          "去噪强度": 0.65,
+          "随机种子": 20000581097711,
           "control_after_generate": "randomize",
           "空间分块": false,
           "显存预设": "12 GB",
           "时间分块": true,
           "每块帧数": 107,
           "重叠帧数": 22,
-          "音频重绘强度": 0.2,
+          "音频重绘强度": 0,
           "潜空间锐化": 0.1
         }
       },
@@ -1587,7 +1545,7 @@
         {
           "name": "模型",
           "type": "MODEL",
-          "link": 1340
+          "link": 1369
         },
         {
           "name": "条件",
@@ -1619,19 +1577,19 @@
         "minimax_h3_latent_upscaler_2d_conv_v1_fp16.safetensors",
         1.6,
         "自定义序列",
-        "0.499, 0.248, 0.000",
-        "euler",
+        "0.636, 0.318, 0.000",
+        "dmad_renoise",
         "beta",
         2,
-        0.5,
-        1085004236621348,
+        0.65,
+        20000581097711,
         "randomize",
         false,
         "12 GB",
         true,
         107,
         22,
-        0.2,
+        0,
         0.1,
         ""
       ],
@@ -1639,19 +1597,19 @@
         "放大模型": "minimax_h3_latent_upscaler_2d_conv_v1_fp16.safetensors",
         "放大倍数": 1.6,
         "Sigma模式": "自定义序列",
-        "自定义Sigmas": "0.499, 0.248, 0.000",
-        "采样器": "euler",
+        "自定义Sigmas": "0.636, 0.318, 0.000",
+        "采样器": "dmad_renoise",
         "调度器": "beta",
         "步数": 2,
-        "去噪强度": 0.5,
-        "随机种子": 1085004236621348,
+        "去噪强度": 0.65,
+        "随机种子": 20000581097711,
         "control_after_generate": "randomize",
         "空间分块": false,
         "显存预设": "12 GB",
         "时间分块": true,
         "每块帧数": 107,
         "重叠帧数": 22,
-        "音频重绘强度": 0.2,
+        "音频重绘强度": 0,
         "潜空间锐化": 0.1,
         "h3up_pro_panel": ""
       }
@@ -1664,11 +1622,11 @@
         2364.5497739223197
       ],
       "size": [
-        241.77458588630634,
-        109.62650918497684
+        210,
+        106
       ],
       "flags": {},
-      "order": 11,
+      "order": 10,
       "mode": 0,
       "properties": {
         "Node name for S&R": "BanZhang_H3MemoryOptimizer"
@@ -1685,8 +1643,7 @@
           "name": "MODEL",
           "type": "MODEL",
           "links": [
-            1339,
-            1340
+            1339
           ]
         }
       ],
@@ -1719,7 +1676,7 @@
         58
       ],
       "flags": {},
-      "order": 7,
+      "order": 6,
       "mode": 0,
       "properties": {
         "Node name for S&R": "BanZhang_VRAM_Guard"
@@ -1750,46 +1707,6 @@
       }
     },
     {
-      "id": 1001,
-      "type": "ManualSigmas",
-      "pos": [
-        4372.91311550935,
-        2905.146669054404
-      ],
-      "size": [
-        242.6402198470123,
-        58
-      ],
-      "flags": {
-        "disabled": false,
-        "collapsed": false
-      },
-      "order": 5,
-      "mode": 0,
-      "properties": {
-        "cnr_id": "comfy-core",
-        "ver": "0.42.0",
-        "Node name for S&R": "ManualSigmas"
-      },
-      "inputs": [],
-      "outputs": [
-        {
-          "name": "SIGMAS",
-          "type": "SIGMAS",
-          "links": [
-            1354
-          ]
-        }
-      ],
-      "title": "4步",
-      "widgets_values": [
-        "1.000, 0.890, 0.699, 0.392, 0.0"
-      ],
-      "widgets_values_named": {
-        "sigmas": "1.000, 0.890, 0.699, 0.392, 0.0"
-      }
-    },
-    {
       "id": 1023,
       "type": "banzhangVideoCombine",
       "pos": [
@@ -1803,7 +1720,7 @@
       "flags": {
         "disabled": false
       },
-      "order": 27,
+      "order": 26,
       "mode": 0,
       "properties": {
         "Node name for S&R": "banzhangVideoCombine",
@@ -1811,7 +1728,7 @@
         "bz_info_fields": 9,
         "bz_video_only": false,
         "bz_painter_fps": 24,
-        "bz_painter_frames": 362
+        "bz_painter_frames": 481
       },
       "inputs": [
         {
@@ -1880,10 +1797,10 @@
       ],
       "size": [
         460,
-        591
+        575
       ],
       "flags": {},
-      "order": 26,
+      "order": 25,
       "mode": 0,
       "properties": {
         "banzhang_ultravsr_w": 460,
@@ -1926,6 +1843,64 @@
       "widgets_values_named": {
         "超分配置": "{\"engine\":\"recavsr\",\"preset\":\"custom\",\"scale\":2,\"relay_weight\":\"RelayVSR_X4（4倍）\",\"relay_precision\":\"bf16（推荐）\",\"relay_accel\":false,\"relay_chunk\":24,\"relay_tile\":\"2×2\",\"reca_weight\":\"transformer_int8_convrot.safetensors\",\"reca_decoder\":\"flashdecoder\",\"reca_vae\":\"wan2.2_vae.safetensors\",\"reca_color_fix\":\"adain\",\"reca_sharpness\":0.5,\"reca_kernels\":\"fast\",\"reca_tile\":\"自动\",\"reca_kv_offload\":false,\"reca_seed\":42,\"encoder\":\"h264_nvenc\",\"fps\":24,\"adv_open\":false}",
         "ultravsr_panel": ""
+      }
+    },
+    {
+      "id": 1057,
+      "type": "BanZhang_SigmasSwitcher",
+      "pos": [
+        3960.707762132439,
+        2364.5497739223197
+      ],
+      "size": [
+        360,
+        219
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "BanZhang_SigmasSwitcher",
+        "_bz_sigmas_sw_w": 360,
+        "banzhang_sigmas_switcher_cfg": {
+          "active_id": "p3",
+          "ensure_zero": true,
+          "items": [
+            {
+              "id": "p1",
+              "name": "pika官方6步的",
+              "sigmas": "1.0, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0.0"
+            },
+            {
+              "id": "p2",
+              "name": "电影高清化4步",
+              "sigmas": "1, 0.96, 0.84, 0.48, 0"
+            },
+            {
+              "id": "p3",
+              "name": "电影高清化6步",
+              "sigmas": "1, 0.973, 0.915, 0.792, 0.592, 0.32, 0"
+            }
+          ]
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "SIGMAS",
+          "type": "SIGMAS",
+          "links": [
+            1390
+          ]
+        }
+      ],
+      "widgets_values": [
+        "",
+        "{\"active_id\":\"p3\",\"ensure_zero\":true,\"items\":[{\"id\":\"p1\",\"name\":\"pika官方6步的\",\"sigmas\":\"1.0, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0.0\"},{\"id\":\"p2\",\"name\":\"电影高清化4步\",\"sigmas\":\"1, 0.96, 0.84, 0.48, 0\"},{\"id\":\"p3\",\"name\":\"电影高清化6步\",\"sigmas\":\"1, 0.973, 0.915, 0.792, 0.592, 0.32, 0\"}]}"
+      ],
+      "widgets_values_named": {
+        "sigmas_switcher_panel": "",
+        "方案配置": "{\"active_id\":\"p3\",\"ensure_zero\":true,\"items\":[{\"id\":\"p1\",\"name\":\"pika官方6步的\",\"sigmas\":\"1.0, 0.972973, 0.923077, 0.8, 0.571429, 0.333333, 0.0\"},{\"id\":\"p2\",\"name\":\"电影高清化4步\",\"sigmas\":\"1, 0.96, 0.84, 0.48, 0\"},{\"id\":\"p3\",\"name\":\"电影高清化6步\",\"sigmas\":\"1, 0.973, 0.915, 0.792, 0.592, 0.32, 0\"}]}"
       }
     }
   ],
@@ -2179,14 +2154,6 @@
       "MODEL"
     ],
     [
-      1340,
-      987,
-      0,
-      973,
-      0,
-      "MODEL"
-    ],
-    [
       1346,
       970,
       0,
@@ -2219,14 +2186,6 @@
       "MODEL"
     ],
     [
-      1354,
-      1001,
-      0,
-      277,
-      10,
-      "SIGMAS"
-    ],
-    [
       1362,
       468,
       1,
@@ -2241,6 +2200,22 @@
       1023,
       1,
       "VIDEO"
+    ],
+    [
+      1369,
+      262,
+      0,
+      973,
+      0,
+      "MODEL"
+    ],
+    [
+      1390,
+      1057,
+      0,
+      277,
+      10,
+      "SIGMAS"
     ],
     [
       1193,
@@ -2302,10 +2277,10 @@
   "config": {},
   "extra": {
     "ds": {
-      "scale": 0.7211748820606295,
+      "scale": 0.7211748820606454,
       "offset": [
-        -2982.0711493937965,
-        -2215.764805889069
+        -1449.375680614357,
+        -2244.101025640906
       ]
     },
     "frontendVersion": "1.61.17",
