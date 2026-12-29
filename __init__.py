@@ -1232,6 +1232,22 @@ try:
 except Exception as e:
     print(f"⚠️ [班长全家桶] LiveVAE 流式加载器节点加载失败: {e}")
 
+# 61. 🎚️ 多 Sigmas 方案切换器（多 LoRA 风格卡片列表，一键切换自定义 Sigmas）
+try:
+    from .nodes import banzhang_sigmas_switcher
+    NODE_CLASS_MAPPINGS.update(banzhang_sigmas_switcher.NODE_CLASS_MAPPINGS)
+    NODE_DISPLAY_NAME_MAPPINGS.update(banzhang_sigmas_switcher.NODE_DISPLAY_NAME_MAPPINGS)
+except Exception as e:
+    print(f"⚠️ [班长全家桶] 多 Sigmas 方案切换器节点加载失败: {e}")
+
+# 62. 🧊 3DGS 人像一键重建（OpenPersonGS 兼容 · 零编译开箱即用 · 单页极简 Bento 面板）
+try:
+    from .nodes import banzhang_openpersongs
+    NODE_CLASS_MAPPINGS.update(banzhang_openpersongs.NODE_CLASS_MAPPINGS)
+    NODE_DISPLAY_NAME_MAPPINGS.update(banzhang_openpersongs.NODE_DISPLAY_NAME_MAPPINGS)
+except Exception as e:
+    print(f"⚠️ [班长全家桶] 3DGS 人像一键重建节点加载失败: {e}")
+
 print("=" * 60)
 print("🚀 所有节点已准备就绪！开始创作吧！")
 print("=" * 60)

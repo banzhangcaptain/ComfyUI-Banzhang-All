@@ -51,6 +51,7 @@ const V_KEY = "wn_view";              // 缩放视图 [start, frames]
 const THEME_KEY = "bz_ripple_theme";  // 方案 B 主题：light（柔光白瓷）| dark（电影暗室）
 const MIN_W = 340;
 const DEFAULT_W = 660;
+const PREVIEW_H = 260;                // 视频预览窗口固定内容高度，不随输入视频分辨率或宽高比变化
 
 const widgetOf = (node, name) => node.widgets?.find((widget) => widget.name === name);
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
@@ -542,6 +543,14 @@ function installRipple(node) {
         if (state.player === player) { attachCropOverlay(player); return; }
         state.player = player;
         player.autoplay = false; player.muted = true; player.loop = false; player.controls = false; player.playsInline = true;
+        Object.assign(player.style, {
+            display: "block",
+            width: "100%",
+            height: "100%",
+            maxWidth: "100%",
+            maxHeight: "100%",
+            objectFit: "contain",
+        });
         player.pause();
         attachCropOverlay(player);
         player.addEventListener("seeked", () => {
@@ -629,19 +638,24 @@ function installRipple(node) {
     }
 
     function attachDropZone(host) {
-        if (!host || host._wnDropBound) return;
-        host._wnDropBound = true;
+        if (!host) return;
         host.classList.add("bz-ripple-video");
-        const overlay = el("div", { class: "ripple-drop-overlay" }, "松手上传并加载视频");
-        host.append(overlay);
+        let overlay = host.querySelector?.(".ripple-drop-overlay") || null;
+        if (!overlay) {
+            overlay = el("div", { class: "ripple-drop-overlay" }, "松手上传并加载视频");
+            host.append(overlay);
+        }
+        host._wnDropOverlay = overlay;
+        if (host._wnDropBound) return;
+        host._wnDropBound = true;
         let depth = 0;
         const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
         host.addEventListener("dragenter", (e) => {
             if (!hasFiles(e)) return;
             e.preventDefault(); e.stopPropagation();
             depth++;
-            overlay.textContent = "松手上传并加载视频";
-            overlay.classList.remove("is-err");
+            const ov = host._wnDropOverlay;
+            if (ov) { ov.textContent = "松手上传并加载视频"; ov.classList.remove("is-err"); }
             host.classList.add("is-dragover");
         });
         host.addEventListener("dragover", (e) => {
@@ -661,7 +675,7 @@ function installRipple(node) {
             depth = 0;
             host.classList.remove("is-dragover");
             const file = e.dataTransfer?.files?.[0];
-            if (file) uploadDroppedVideo(file, overlay);
+            if (file) uploadDroppedVideo(file, host._wnDropOverlay);
         });
     }
 
@@ -713,17 +727,39 @@ function installRipple(node) {
         };
     }
 
+    // 视频预览窗口固定高度（双通道声明：旧 litegraph computeSize + v2 VueNodes computeLayoutSize/options + DOM 样式），
+    // 不随输入视频的分辨率或宽高比变化，避免大尺寸/竖屏视频把节点撑爆。
+    function lockPreviewSize(widget) {
+        if (!widget) return;
+        const margin = widget.margin ?? 10;
+        const totalH = PREVIEW_H + 2 * margin;
+        widget.computeSize = (width) => [width ?? innerWidth(), totalH];
+        widget.computeLayoutSize = () => ({ minHeight: totalH, maxHeight: totalH, minWidth: 0 });
+        widget.options = Object.assign({}, widget.options, {
+            getMinHeight: () => totalH,
+            getMaxHeight: () => totalH,
+            getHeight: () => totalH,
+        });
+        if (widget.element) {
+            widget.element.classList.add("bz-ripple-video");
+            Object.assign(widget.element.style, {
+                width: "100%",
+                height: `${PREVIEW_H}px`,
+                minHeight: `${PREVIEW_H}px`,
+                maxHeight: `${PREVIEW_H}px`,
+            });
+        }
+    }
+
     function sizePreview(widget) {
+        if (!widget) return;
+        lockPreviewSize(widget);
         if (widget._wnRippleSized) return;
         widget._wnRippleSized = true;
+        // 原生 addVideoDomWidget 在 addDOMWidget 返回后会同步覆盖 computeLayoutSize，微任务再锁一次兜底
         queueMicrotask(() => {
-            widget.computeLayoutSize = () => {
-                const video = state.player;
-                const aspect = video?.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
-                const margin = widget.margin ?? 10;
-                const height = Math.max(120, Math.min(260, (node.size[0] - 2 * margin) / aspect)) + 2 * margin;
-                return { minHeight: height, maxHeight: height, minWidth: 0 };
-            };
+            if (state.removed) return;
+            lockPreviewSize(widget);
             applyHeight();
             node.setDirtyCanvas?.(true, true);
         });
@@ -735,11 +771,14 @@ function installRipple(node) {
         const widget = addDOMWidget.apply(this, arguments);
         if (type === "video") {
             attachDropZone(element);
+            sizePreview(widget);
             const grab = () => {
+                attachDropZone(element);
+                lockPreviewSize(widget);
                 const player = element.querySelector?.("video") ?? (element.tagName === "VIDEO" ? element : null);
                 if (!player) return;
                 attachPlayer(player);
-                sizePreview(widget);
+                applyHeight();
             };
             const observer = new MutationObserver(grab);
             observer.observe(element, { childList: true, subtree: true });
@@ -753,6 +792,7 @@ function installRipple(node) {
         for (const widget of node.widgets ?? []) {
             if (widget.element && (widget.type === "video" || widget.element.querySelector?.("video"))) {
                 attachDropZone(widget.element);
+                sizePreview(widget);
             }
             const player = widget.element?.querySelector?.("video");
             if (player) { attachPlayer(player); sizePreview(widget); normalizeOrder(); }

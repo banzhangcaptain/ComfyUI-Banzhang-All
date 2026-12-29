@@ -81,6 +81,12 @@ Three ready-to-use workflows live in [`workflows/`](workflows/) — download a J
 
 ## Changelog
 
+### v2.3.1 — 2026-12-29
+
+- New: **3DGS one-click portrait reconstruction** — zero-compile pure-CUDA Gaussian splatting from a portrait or turnaround video, with interactive WebGL2 preview, offline single-file `.html` viewer and standard `.ply` export.
+- New: **Multi-Sigmas Switcher** — named sigma scheme manager with sparkline previews, quick algorithm generators (Shift2 / Shift3 / Karras / cosine / linear) and one-click switching.
+- Fixed: **Banzhang video loader preview** — locked to a fixed 260px height, so 4K landscape or tall portrait videos no longer stretch the preview window.
+
 ### v2.3.0 — 2026-12-28
 
 - New: **UltraVSR / ReCaVSR out-of-the-box packaging** — bundles `_recavsr/` with its licenses, lazy-loads optional `av` / `triton` dependencies and auto-degrades on older ComfyUI or missing `comfy-kitchen`, so the node registers cleanly everywhere.
@@ -344,6 +350,12 @@ Please open a GitHub Issue and include your ComfyUI version plus the last lines 
 [`workflows/`](workflows/) 目录提供三个成品工作流，下载 JSON 直接拖进 ComfyUI 即可使用：标准三采、Tela 三采引擎、ACE Music 一键流。
 
 ## 更新日志
+
+### v2.3.1 — 2026-12-29
+
+- 新增：**3DGS 人像一键重建** —— 零编译纯 CUDA 高斯泼溅，支持人像照片或转体视频输入，内置 WebGL2 交互预览、离线单文件 `.html` 网页与标准 `.ply` 导出。
+- 新增：**多 Sigmas 方案切换器** —— 命名方案管理、迷你曲线预览、快捷算法生成（Shift2 / Shift3 / Karras / 余弦 / 线性）与一键切换。
+- 修复：**班长视频加载器预览窗口** —— 锁定 260px 固定高度，4K 横屏或大竖屏视频不再撑大预览。
 
 ### v2.3.0 — 2026-12-28
 
