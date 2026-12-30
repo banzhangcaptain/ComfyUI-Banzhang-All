@@ -81,6 +81,13 @@ Three ready-to-use workflows live in [`workflows/`](workflows/) — download a J
 
 ## Changelog
 
+### v2.3.2 — 2026-12-30
+
+- New: **MAGI-2 Studio** — all-in-one audio/video engine with adaptive GPU/VRAM scheduling, text/image/audio-guided/reference generation, live preview and a built-in pure-inference `_magi2_engine/` kernel (no external plugin required).
+- New: **Media Rack Audio/Video Bridge** — passes `H3_REFS` to first-frame / reference image / guide audio slots, usable by MAGI-2 or any standard video node; MAGI-2 also adds an inline slot binding bar.
+- Fixed: **MAGI-2 panel settings persistence** — parameter edits now always apply after reload/copy, hot-reload no longer breaks module imports, the redundant latent preview is removed and cross-machine deployment checks were tightened.
+- Updated: standard three-pass workflow to the 1229 version.
+
 ### v2.3.1 — 2026-12-29
 
 - New: **3DGS one-click portrait reconstruction** — zero-compile pure-CUDA Gaussian splatting from a portrait or turnaround video, with interactive WebGL2 preview, offline single-file `.html` viewer and standard `.ply` export.
@@ -350,6 +357,13 @@ Please open a GitHub Issue and include your ComfyUI version plus the last lines 
 [`workflows/`](workflows/) 目录提供三个成品工作流，下载 JSON 直接拖进 ComfyUI 即可使用：标准三采、Tela 三采引擎、ACE Music 一键流。
 
 ## 更新日志
+
+### v2.3.2 — 2026-12-30
+
+- 新增：**MAGI-2 全能音视频引擎** —— 千卡自适应硬件调度，整合文生／图生／声音引导／参考图生成与实时预览，内置纯推理 `_magi2_engine/` 内核，不再依赖外部 MAGI-2 插件。
+- 新增：**媒体架音视频转接器** —— 把 `H3_REFS` 转成首帧／参考图／引导音，可接 MAGI-2 或任意标准视频节点；MAGI-2 面板同时内嵌槽位快速绑定条。
+- 修复：**MAGI-2 面板参数持久化** —— 刷新／复制后改参始终生效，热重载不再报模块缺失，移除底部多余伪彩预览，并加固跨机部署依赖检查。
+- 更新：标准三采工作流至 1229 版。
 
 ### v2.3.1 — 2026-12-29
 

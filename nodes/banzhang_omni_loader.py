@@ -19,6 +19,11 @@ import comfy.sd
 import folder_paths
 import nodes as comfy_nodes
 
+from ..core.banzhang_fast_terminate import (
+    _check_interrupt,
+    _safe_force_clear_vram,
+    attach_fast_interrupt,
+)
 from ..core.banzhang_omni_engine import (
     apply_vram_offload,
     find_linked_output_ports,
@@ -353,6 +358,20 @@ def _call_loader_compat(fn, *args, **kwargs):
         return fn(*args)
 
 
+def _check_omni_interrupt():
+    """槽位加载前检测中断信号，触发时立即轻量回收显存并截断后续模型加载。"""
+    try:
+        _check_interrupt()
+    except Exception:
+        _safe_force_clear_vram()
+        raise
+
+
+def _attach_omni_fast_interrupt(model):
+    """为中枢输出的 MODEL 幂等挂载块级快速截断停止（与显存守卫/多LoRA管理器共享去重标记）。"""
+    return attach_fast_interrupt(model, clone=True, check_entry=True)
+
+
 def execute_omni_slots(slots, loaders=None, linked_ports=None, only_linked=True):
     """按槽位配置路由并加载模型，返回长度为 TOTAL_OUTPUTS 的输出元组。
 
@@ -376,6 +395,9 @@ def execute_omni_slots(slots, loaders=None, linked_ports=None, only_linked=True)
     active_ckpts = []
     next_extra = 4
     skipped_unlinked = 0
+    fast_interrupt_kinds = []
+
+    _check_omni_interrupt()
 
     # 第一遍：加载所有启用的独立模型槽（UNet / CLIP / VAE / 模型融合），记录实际占用的核心端口
     for slot in slots:
@@ -424,12 +446,17 @@ def execute_omni_slots(slots, loaders=None, linked_ports=None, only_linked=True)
                 next_extra = port + 1
             continue
 
+        _check_omni_interrupt()
         offload_gb = _safe_float(slot.get("vram_offload_gb", 0.0), 0.0)
 
         if kind == "unet":
-            outputs[port] = _call_loader_compat(
+            model_obj = _call_loader_compat(
                 fn_unet, file_name, slot.get("dtype", "default"), offload_gb=offload_gb
             )
+            model_obj, fi_kind = _attach_omni_fast_interrupt(model_obj)
+            if fi_kind in ("unet", "h3"):
+                fast_interrupt_kinds.append(fi_kind)
+            outputs[port] = model_obj
             occupied.add(port)
         elif kind == "clip":
             clip_res = fn_clip(file_name, slot.get("clip_type", "auto"), slot.get("device", "default"))
@@ -441,7 +468,7 @@ def execute_omni_slots(slots, loaders=None, linked_ports=None, only_linked=True)
         elif kind == "merge":
             ratio = _safe_float(slot.get("merge_ratio", 0.5), 0.5)
             mode = str(slot.get("merge_mode", "stream") or "stream").strip().lower()
-            outputs[port] = _call_loader_compat(
+            model_obj = _call_loader_compat(
                 fn_merge,
                 "" if _is_empty_file(file_name) else file_name,
                 "" if _is_empty_file(file_b) else file_b,
@@ -450,6 +477,10 @@ def execute_omni_slots(slots, loaders=None, linked_ports=None, only_linked=True)
                 dtype=slot.get("dtype", "default"),
                 offload_gb=offload_gb,
             )
+            model_obj, fi_kind = _attach_omni_fast_interrupt(model_obj)
+            if fi_kind in ("unet", "h3"):
+                fast_interrupt_kinds.append(fi_kind)
+            outputs[port] = model_obj
             occupied.add(port)
 
         if port >= next_extra:
@@ -480,8 +511,12 @@ def execute_omni_slots(slots, loaders=None, linked_ports=None, only_linked=True)
             skipped_unlinked += 1
             continue
 
+        _check_omni_interrupt()
         offload_gb = _safe_float(slot.get("vram_offload_gb", 0.0), 0.0)
         ckpt_model, ckpt_clip, ckpt_vae = _call_loader_compat(fn_ckpt, file_name, offload_gb=offload_gb)
+        ckpt_model, fi_kind = _attach_omni_fast_interrupt(ckpt_model)
+        if fi_kind in ("unet", "h3"):
+            fast_interrupt_kinds.append(fi_kind)
         if has_dedicated:
             p_model, p_clip, p_vae = raw_ports
             outputs[p_model] = ckpt_model
@@ -498,6 +533,11 @@ def execute_omni_slots(slots, loaders=None, linked_ports=None, only_linked=True)
             if 2 not in occupied:
                 outputs[2] = ckpt_vae
                 occupied.add(2)
+
+    if fast_interrupt_kinds:
+        label_map = {"unet": "UNet 块级", "h3": "H3 块级"}
+        desc = " / ".join(sorted({label_map.get(k, k) for k in fast_interrupt_kinds}))
+        print(f"[万能模型中枢] ⚡ 已内置快速截断停止（{desc}，共 {len(fast_interrupt_kinds)} 个模型）")
 
     if skipped_unlinked > 0:
         print(f"[万能模型中枢] ⚡ 仅连线加载模式：已自动跳过 {skipped_unlinked} 个未连线槽位（零显存/零内存）")
@@ -536,7 +576,7 @@ class BanzhangOmniModelLoader:
     DESCRIPTION = (
         "万能模型中枢：整合 UNet（自动兼容 GGUF）、CLIP（自动兼容 GGUF 与全架构识别）、视频 VAE、"
         "音频 VAE、Checkpoint 整包与大模型融合。"
-        "内置全自动防爆显存护航、自动跳过未连线槽位、自动流式低内存融合，零额外开关。"
+        "内置全自动防爆显存护航、块级快速截断停止、自动跳过未连线槽位、自动流式低内存融合，零额外开关。"
     )
 
     def load_models(self, slots_config, prompt=None, unique_id=None):

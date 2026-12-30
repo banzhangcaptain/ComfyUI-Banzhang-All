@@ -58,9 +58,17 @@ urllib3>=1.26.0
 # ==================== RelayVSR / LiveVAE Triton 加速依赖 (可选) ====================
 # 用于 👨‍🏫 班长 RelayVSR（零 Gather 注意力提速 ~19x）及 ⚡ LiveVAE 流式视频 VAE（极速编解码）。
 # 缺少时会自动无缝回退到内置 PyTorch 路径，不影响正常出片。
+
+# ==================== 内置全架构 GGUF 加载依赖（纯 Python 轻量库） ====================
+# 用于 📦 万能模型中枢独立加载所有架构 .gguf 底模与文本编码器（含 MiniMax-H3），无需安装 ComfyUI-GGUF 插件
+gguf>=0.13.0
 # Windows + 算力 >= 7.0 的 CUDA 显卡首次运行时会自动尝试安装（设 BANZHANG_NO_AUTO_PIP=1 可关闭）；
 # 离线环境：把对应 Python 版本的 triton_windows-*.whl 放进本目录 wheels/ 文件夹即可断网本地自动安装。
 # triton-windows>=3.1.0
+
+# ==================== MAGI-2 全能音视频引擎依赖 ====================
+# TurboVAE 视频解码器依赖 diffusers；最新 ComfyUI 已内置 comfy-kitchen 与 transformers>=5.17
+diffusers>=0.30.0
 
 # ==================== 开发工具依赖 ====================
 # 用于日志控制台 SSE 推送

@@ -1248,6 +1248,22 @@ try:
 except Exception as e:
     print(f"⚠️ [班长全家桶] 3DGS 人像一键重建节点加载失败: {e}")
 
+# 63. 🎬 MAGI-2 全能音视频引擎（千卡自适应 · 方案A Bento 工作台 · 外部目录全模型选择）
+try:
+    from .nodes import banzhang_magi2_studio
+    NODE_CLASS_MAPPINGS.update(banzhang_magi2_studio.NODE_CLASS_MAPPINGS)
+    NODE_DISPLAY_NAME_MAPPINGS.update(banzhang_magi2_studio.NODE_DISPLAY_NAME_MAPPINGS)
+except Exception as e:
+    print(f"⚠️ [班长全家桶] MAGI-2 全能音视频引擎节点加载失败: {e}")
+
+# 64. 🔌 媒体架音视频转接器（H3 媒体架 / 文案台 → 通用首帧/参考图/引导音/提示词，零改动原节点）
+try:
+    from .nodes import banzhang_media_rack_bridge
+    NODE_CLASS_MAPPINGS.update(banzhang_media_rack_bridge.NODE_CLASS_MAPPINGS)
+    NODE_DISPLAY_NAME_MAPPINGS.update(banzhang_media_rack_bridge.NODE_DISPLAY_NAME_MAPPINGS)
+except Exception as e:
+    print(f"⚠️ [班长全家桶] 媒体架音视频转接器节点加载失败: {e}")
+
 print("=" * 60)
 print("🚀 所有节点已准备就绪！开始创作吧！")
 print("=" * 60)

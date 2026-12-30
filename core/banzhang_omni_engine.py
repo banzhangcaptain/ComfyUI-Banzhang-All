@@ -26,6 +26,14 @@ import comfy.utils
 import folder_paths
 import nodes as comfy_nodes
 
+from .banzhang_gguf_core import (
+    has_builtin_gguf_support,
+    list_builtin_gguf_files,
+    load_builtin_gguf_clip,
+    load_builtin_gguf_unet,
+    resolve_builtin_gguf_path,
+)
+
 
 MIN_RESIDENT_VRAM_BYTES = 256 * 1024 * 1024  # 至少保留 256 MB 显存预算，避免极端卡死
 
@@ -63,65 +71,29 @@ def find_linked_output_ports(prompt, unique_id):
 
 
 # ==============================================================================
-# 2. GGUF 探测与加载路由
+# 2. GGUF 探测与内置全架构加载路由（完全独立，无需第三方 ComfyUI-GGUF 插件）
 # ==============================================================================
 def is_gguf_file(file_name):
     return str(file_name or "").strip().lower().endswith(".gguf")
 
 
 def has_gguf_support():
-    mapping = getattr(comfy_nodes, "NODE_CLASS_MAPPINGS", {}) or {}
-    return ("UnetLoaderGGUF" in mapping) or ("CLIPLoaderGGUF" in mapping)
+    return has_builtin_gguf_support()
 
 
 def list_gguf_files(kind):
-    """列出 GGUF 目录下的模型文件（兼容 unet_gguf / clip_gguf，未装插件时返回空列表）。"""
-    folder_key = "unet_gguf" if kind == "unet" else "clip_gguf"
-    if folder_key not in folder_paths.folder_names_and_paths:
-        return []
-    try:
-        items = folder_paths.get_filename_list(folder_key)
-        return list(items) if isinstance(items, (list, tuple)) else []
-    except Exception:
-        return []
+    """自主扫描标准模型目录及可选 GGUF 目录下的全部 .gguf 文件。"""
+    return list_builtin_gguf_files(kind)
 
 
 def load_gguf_unet(file_name):
-    """通过已安装的 ComfyUI-GGUF 插件加载 .gguf UNet/DiT 模型。"""
-    mapping = getattr(comfy_nodes, "NODE_CLASS_MAPPINGS", {}) or {}
-    loader_cls = mapping.get("UnetLoaderGGUF")
-    if loader_cls is None:
-        raise RuntimeError(
-            f"检测到 GGUF 模型「{file_name}」，但当前环境未加载 ComfyUI-GGUF 插件。\n"
-            "请先安装并启用 ComfyUI-GGUF 插件后重启 ComfyUI。"
-        )
-    loader = loader_cls()
-    res = loader.load_unet(file_name)
-    return res[0] if isinstance(res, (list, tuple)) else res
+    """使用内置全架构 GGUF 引擎加载 .gguf UNet/DiT（含 MiniMax-H3 / Flux / Wan / LTXV 等）。"""
+    return load_builtin_gguf_unet(file_name)
 
 
 def load_gguf_clip(file_name, clip_type="stable_diffusion", device="default"):
-    """通过已安装的 ComfyUI-GGUF 插件加载 .gguf CLIP 模型，并尊重 CPU 卸载选项。"""
-    mapping = getattr(comfy_nodes, "NODE_CLASS_MAPPINGS", {}) or {}
-    loader_cls = mapping.get("CLIPLoaderGGUF")
-    if loader_cls is None:
-        raise RuntimeError(
-            f"检测到 GGUF 文本编码器「{file_name}」，但当前环境未加载 ComfyUI-GGUF 插件。\n"
-            "请先安装并启用 ComfyUI-GGUF 插件后重启 ComfyUI。"
-        )
-    loader = loader_cls()
-    sig = inspect.signature(loader.load_clip)
-    if "device" in sig.parameters:
-        res = loader.load_clip(file_name, type=clip_type, device=device)
-    else:
-        res = loader.load_clip(file_name, type=clip_type)
-    clip = res[0] if isinstance(res, (list, tuple)) else res
-    if device == "cpu" and clip is not None:
-        patcher = getattr(clip, "patcher", None)
-        if patcher is not None:
-            patcher.load_device = torch.device("cpu")
-            patcher.offload_device = torch.device("cpu")
-    return clip
+    """使用内置全架构 GGUF 引擎加载 .gguf CLIP/文本编码器，并尊重 CPU 卸载选项。"""
+    return load_builtin_gguf_clip(file_name, clip_type=clip_type, device=device)
 
 
 # ==============================================================================
@@ -295,9 +267,7 @@ def resolve_merge_model_path(file_name):
         p = folder_paths.get_full_path("checkpoints", clean)
         return p, "checkpoint"
     if is_gguf_file(raw):
-        p = folder_paths.get_full_path("unet_gguf", raw) if "unet_gguf" in folder_paths.folder_names_and_paths else None
-        if not p:
-            p = folder_paths.get_full_path("diffusion_models", raw)
+        p = resolve_builtin_gguf_path("unet", raw)
         return p, "gguf"
     p = folder_paths.get_full_path("diffusion_models", raw)
     if p:

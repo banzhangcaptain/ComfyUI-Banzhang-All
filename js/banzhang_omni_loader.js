@@ -1216,7 +1216,7 @@ function mountOmniPanel(node) {
                     const gTag = document.createElement("span");
                     gTag.className = "bz-omni-tag is-gguf";
                     gTag.textContent = "GGUF";
-                    gTag.title = "自动调用 ComfyUI-GGUF 量化引擎加载";
+                    gTag.title = "内置全架构 GGUF 引擎加载（含 MiniMax-H3，无需第三方插件）";
                     paramsEl.appendChild(gTag);
                 } else {
                     const sel = document.createElement("select");

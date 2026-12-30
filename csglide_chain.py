@@ -1776,24 +1776,31 @@ def _probe_video_meta(path, fps=24.0):
 
 
 def _adapt_h3_canvas(width, height):
-    """与导演台 nodes/csglide_cast.py adapt_canvas 同口径：短边 768、面积上限 768*1344、32 倍数对齐。"""
+    """按外部视频实际分辨率就近对齐 H3 32 倍数网格：不放大低清视频，仅超面积上限(768*1344)时等比缩小。"""
     import math
     w0, h0 = int(width or 0), int(height or 0)
     if w0 <= 0 or h0 <= 0:
         return (0, 0)
-    mult, base_short, max_px = 32, 768, 768 * 1344
-    ratio = float(w0) / float(h0)
-    if ratio >= 1.0:
-        nom_w, nom_h = base_short * ratio, float(base_short)
-    else:
-        nom_w, nom_h = float(base_short), base_short / ratio
+    mult, min_side, max_px = 32, 64, 768 * 1344
+    nom_w, nom_h = float(w0), float(h0)
     if nom_w * nom_h > max_px:
         s = math.sqrt(max_px / (nom_w * nom_h))
         nom_w, nom_h = nom_w * s, nom_h * s
-    return (
-        max(mult, int(round(nom_w / mult)) * mult),
-        max(mult, int(round(nom_h / mult)) * mult),
-    )
+    out_w = max(min_side, int(round(nom_w / mult)) * mult)
+    out_h = max(min_side, int(round(nom_h / mult)) * mult)
+    while out_w * out_h > max_px:
+        if w0 == h0 and out_w == out_h and out_w > min_side:
+            out_w -= mult
+            out_h -= mult
+        elif (out_w - nom_w) >= (out_h - nom_h) and out_w > min_side:
+            out_w -= mult
+        elif out_h > min_side:
+            out_h -= mult
+        elif out_w > min_side:
+            out_w -= mult
+        else:
+            break
+    return (out_w, out_h)
 
 
 def _ffmpeg_trim_imported(src_path, dest_path, fps, trim_in_frames, target_frames, width=0, height=0):
