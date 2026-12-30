@@ -1,7 +1,7 @@
 {
   "id": "c4846602-814d-4206-b18f-9af06afd93b1",
   "revision": 0,
-  "last_node_id": 1065,
+  "last_node_id": 1070,
   "last_link_id": 1392,
   "nodes": [
     {
@@ -168,11 +168,11 @@
         }
       ],
       "widgets_values": [
-        "{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0,\"segs\":{\"clip_0001\":{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0}},\"cur\":\"clip_0001\",\"ref_audio_seconds\":5,\"shared\":false,\"project_key\":\"uid:d105fa16a5d44437b74c9227413a39e9\",\"chain\":{\"name\":\"\",\"clip\":\"clip_0001\"}}",
+        "{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0,\"segs\":{\"clip_0001\":{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0}},\"cur\":\"clip_0001\",\"ref_audio_seconds\":5,\"shared\":false,\"project_key\":\"uid:ea87645d3a34459caefd7b06ca452032\",\"chain\":{\"name\":\"\",\"clip\":\"clip_0001\"}}",
         ""
       ],
       "widgets_values_named": {
-        "rack_data": "{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0,\"segs\":{\"clip_0001\":{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0}},\"cur\":\"clip_0001\",\"ref_audio_seconds\":5,\"shared\":false,\"project_key\":\"uid:d105fa16a5d44437b74c9227413a39e9\",\"chain\":{\"name\":\"\",\"clip\":\"clip_0001\"}}",
+        "rack_data": "{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0,\"segs\":{\"clip_0001\":{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0}},\"cur\":\"clip_0001\",\"ref_audio_seconds\":5,\"shared\":false,\"project_key\":\"uid:ea87645d3a34459caefd7b06ca452032\",\"chain\":{\"name\":\"\",\"clip\":\"clip_0001\"}}",
         "gmr_ui": ""
       }
     },
@@ -251,14 +251,14 @@
       ],
       "size": [
         396.29683575446495,
-        186
+        152
       ],
       "flags": {},
       "order": 9,
       "mode": 0,
       "properties": {
         "Node name for S&R": "BanZhang_LoRA_VramSafe",
-        "banzhang_lora_rows": "[{\"on\":false,\"file\":\"MiniMax-H3/4-6步电影高清化-v21.safetensors\",\"strength\":1,\"note\":\"\",\"profile\":\"auto\"},{\"on\":true,\"file\":\"MiniMax-H3/4-6步电影高清化-v22.safetensors\",\"strength\":1,\"note\":\"\"}]",
+        "banzhang_lora_rows": "[{\"on\":true,\"file\":\"MiniMax-H3/4-6步电影高清化-v23.safetensors\",\"strength\":1,\"note\":\"\"}]",
         "ue_properties": {
           "widget_ue_connectable": {},
           "input_ue_unconnectable": {},
@@ -284,12 +284,12 @@
       ],
       "widgets_values": [
         "",
-        "[{\"on\":false,\"file\":\"MiniMax-H3/4-6步电影高清化-v21.safetensors\",\"strength\":1,\"note\":\"\",\"profile\":\"auto\"},{\"on\":true,\"file\":\"MiniMax-H3/4-6步电影高清化-v22.safetensors\",\"strength\":1,\"note\":\"\"}]",
+        "[{\"on\":true,\"file\":\"MiniMax-H3/4-6步电影高清化-v23.safetensors\",\"strength\":1,\"note\":\"\"}]",
         ""
       ],
       "widgets_values_named": {
         "lora面板": "",
-        "LoRA配置": "[{\"on\":false,\"file\":\"MiniMax-H3/4-6步电影高清化-v21.safetensors\",\"strength\":1,\"note\":\"\",\"profile\":\"auto\"},{\"on\":true,\"file\":\"MiniMax-H3/4-6步电影高清化-v22.safetensors\",\"strength\":1,\"note\":\"\"}]",
+        "LoRA配置": "[{\"on\":true,\"file\":\"MiniMax-H3/4-6步电影高清化-v23.safetensors\",\"strength\":1,\"note\":\"\"}]",
         "模型强度": ""
       }
     },
@@ -1040,11 +1040,11 @@
         }
       ],
       "widgets_values": [
-        "{\"chain\":{\"name\":\"未命名工程 41\",\"clip\":\"clip_0001\",\"shot\":\"gzhez3b\"},\"global\":\"\",\"segs\":{\"clip_0001\":\"\"},\"alias\":false,\"presets\":[\"镜头缓慢推进，主体保持在画面中央\",\"手持感轻微晃动，环境光偏冷\",\"固定机位，人物从画面左侧入画\"],\"rewrite_system\":\"\",\"rewrite_model\":\"\",\"project_key\":\"uid:d105fa16a5d44437b74c9227413a39e9\"}",
+        "{\"chain\":{\"name\":\"未命名工程 42\",\"clip\":\"clip_0001\",\"shot\":\"6n5kiru\"},\"global\":\"\",\"segs\":{\"clip_0001\":\"<<<视频提示词>>>\\r\\n[影调全局]\\r\\n写实电影级东方奇幻高燃CG质感，深沉黛蓝墨夜雨幕压低环境饱和度与纹理频率形成三维主背分离基底。赤金火焰、灯笼暖光与漫天春节烟火作为暖色动态主光源，对抗黛青冷白银色花枪芒与国风脸谱冷光，强爆发瞬间同步接管全场明暗并反打湿润石面与人物硬边轮廓光。满画幅大画幅光学成像，高对比锐利剪影与克制体积光雾。\\r\\n\\r\\n[场景设定]\\r\\n墨色雨夜中的三层立体国风庭院水镜广场，积水石面清晰倒映四周朱红飞檐牌楼与高低错落的百盏朱红灯笼阵，远景深暗云层低垂留出开阔夜空纵深。\\r\\n\\r\\n[主体设定]\\r\\n- 醒狮女武者：高挑矫健女武者身形、赤红鎏金短打配醒狮头饰轮廓、双拳缠绕炽白金火拳套\\r\\n- 戏曲枪客：修长凌厉男枪客身形、黛青玄黑戏袍披肩大色块、手持长柄银白红缨花枪\\r\\n\\r\\n[分镜头时间轴]\\r\\n24mm贴地低角广角缓推。雨夜水镜广场低位，画左前侧醒狮女武者赤红鎏金剪影屈膝蓄势，画右后上方飞檐边缘戏曲枪客黛青玄黑披肩迎风垂落，百盏朱红灯笼悬垂四周倒映水面。\\r\\n\\r\\nAt 00:02.000\\r\\n35mm低角随击甩停贴身跟拍。醒狮女武者偏左起跳蹬碎积水，踏开赤金火焰莲环前冲 -> 右拳横扫击爆廊前灯笼化作赤金火链抽向右侧，戏曲枪客横持银白花枪硬接震退滑出飞檐，红金火星与气浪沿接触点向右迸射。\\r\\n\\r\\nAt 00:04.200\\r\\n85mm极近局部特写微晃急刹。燃火鎏金拳锋死抵银白枪杆中段，金红火星与冷白气浪沿 contact 点炸裂，金属枪杆受力弯出紧绷弧度。\\r\\n\\r\\nAt 00:05.300\\r\\n50mm侧逆光弧线绕背跟拍。画右戏曲枪客借震退惯性凌空倒翻，背后瞬闪巨大半透明朱黑国风脸谱虚影 -> 银白花枪连刺三道冷白直线枪芒劈裂火链，斜挑逼得醒狮女武者仰身踏空后跃。\\r\\n\\r\\nAt 00:07.800\\r\\n24mm仰角随冲疾甩。醒狮女武者偏右借灯笼链条二次腾跃，周身赤金焰弧卷起数十盏朱红灯笼旋升成火环 -> 俯冲一脚重踹砸裂高台石板，水面炸起巨大环形火冠与漫天水雾。\\r\\n\\r\\nAt 00:09.000\\r\\n50mm固定低机位空镜。被气浪掀歪的朱红宫灯在雨雾中孤悬剧烈晃荡，几片焦黑红纸残屑掠过灯面坠入恢复平静的积水，激起细微涟漪。\\r\\n\\r\\nAt 00:10.000\\r\\n20mm高空俯冲翻平仰挑穿行。戏曲枪客踏着悬空灯阵逆冲拔升，银白花枪拖出锐利冷白弧轨穿过层层红纸灯影，枪尖直刺上方俯冲下来的醒狮女武者。\\r\\n\\r\\nAt 00:12.400\\r\\n18mm极端贴身仰拍。银白枪尖与燃火拳锋在画面斜中正面硬磕，刺眼白金与冷青光晕刹那炸开，环形白色激波撕碎周围悬灯与红纸。\\r\\n\\r\\nAt 00:13.000\\r\\n100mm极近微距凝滞。醒狮女武者锐利双瞳映出逼近的冷白枪尖与背后赤金火海，枪尖距眉心仅余寸许，飞散金屑、红纸残片与雨珠在半空悬停。\\r\\n\\r\\nAt 00:14.200\\r\\n16mm超广角大拉升转弧线环绕。百米高空云海居中对称，醒狮女武者凌空爆燃巨型赤金火龙冲击波，引爆漫天璀璨春节烟火同步绽放夜空；戏曲枪客身前凝结巨幅冷白银色国风脸谱光阵迎击 -> 暖金烟火洪流与冷白枪阵正面撞裂成贯通天地的光柱，火雨与银色光屑铺满整片墨色苍穹。\\r\\n\\r\\nAt 00:17.800\\r\\n24mm中远景稳定缓拉。焦烟弥漫的残破水镜广场飘落余烬与细雨，画左醒狮女武者单膝半跪赤红战袍残破、拳套冒出缕缕青烟，画右戏曲枪客执银白花枪伫立断折飞檐之上枪尖敛芒，远方天际最后一簇烟火余光缓缓散尽。\\r\\n\\r\\n[材质特效与动作质感]\\r\\n物理雨丝湿润反光、积水镜面焦散与热浪折射；醒狮短打绸缎鎏金光泽、戏袍织物垂坠与银白花枪拉丝冷金属反射。三层粒子体系组织大块焦裂木瓦红纸残片、成束赤金烟火流丝与冷白直线枪芒尾迹、细密火星烟尘雾气，能量爆发驱动全场动态冷暖反光。\\r\\n\\r\\n[声音]\\r\\n深夜雨幕轻响与水面滴水声底 -> 低沉醒狮大鼓重擂叠加清亮铜锣起势 -> 戏曲急促板鼓锣鼓经咬合金铁枪鸣与火焰呼啸层层提速 -> 高潮前全部乐器与雨声骤然抽空，仅余宫灯轻晃木轴声与短促屏息 -> 震耳重击爆鸣、万炮齐鸣与漫天春节烟火连续炸裂高潮 -> 悠扬戏曲余音与渐弱火星轻响融入深夜雨声。\\r\\n<<<视频提示词_END>>>\"},\"alias\":false,\"presets\":[\"镜头缓慢推进，主体保持在画面中央\",\"手持感轻微晃动，环境光偏冷\",\"固定机位，人物从画面左侧入画\"],\"rewrite_system\":\"\",\"rewrite_model\":\"\",\"project_key\":\"uid:ea87645d3a34459caefd7b06ca452032\"}",
         ""
       ],
       "widgets_values_named": {
-        "desk_data": "{\"chain\":{\"name\":\"未命名工程 41\",\"clip\":\"clip_0001\",\"shot\":\"gzhez3b\"},\"global\":\"\",\"segs\":{\"clip_0001\":\"\"},\"alias\":false,\"presets\":[\"镜头缓慢推进，主体保持在画面中央\",\"手持感轻微晃动，环境光偏冷\",\"固定机位，人物从画面左侧入画\"],\"rewrite_system\":\"\",\"rewrite_model\":\"\",\"project_key\":\"uid:d105fa16a5d44437b74c9227413a39e9\"}",
+        "desk_data": "{\"chain\":{\"name\":\"未命名工程 42\",\"clip\":\"clip_0001\",\"shot\":\"6n5kiru\"},\"global\":\"\",\"segs\":{\"clip_0001\":\"<<<视频提示词>>>\\r\\n[影调全局]\\r\\n写实电影级东方奇幻高燃CG质感，深沉黛蓝墨夜雨幕压低环境饱和度与纹理频率形成三维主背分离基底。赤金火焰、灯笼暖光与漫天春节烟火作为暖色动态主光源，对抗黛青冷白银色花枪芒与国风脸谱冷光，强爆发瞬间同步接管全场明暗并反打湿润石面与人物硬边轮廓光。满画幅大画幅光学成像，高对比锐利剪影与克制体积光雾。\\r\\n\\r\\n[场景设定]\\r\\n墨色雨夜中的三层立体国风庭院水镜广场，积水石面清晰倒映四周朱红飞檐牌楼与高低错落的百盏朱红灯笼阵，远景深暗云层低垂留出开阔夜空纵深。\\r\\n\\r\\n[主体设定]\\r\\n- 醒狮女武者：高挑矫健女武者身形、赤红鎏金短打配醒狮头饰轮廓、双拳缠绕炽白金火拳套\\r\\n- 戏曲枪客：修长凌厉男枪客身形、黛青玄黑戏袍披肩大色块、手持长柄银白红缨花枪\\r\\n\\r\\n[分镜头时间轴]\\r\\n24mm贴地低角广角缓推。雨夜水镜广场低位，画左前侧醒狮女武者赤红鎏金剪影屈膝蓄势，画右后上方飞檐边缘戏曲枪客黛青玄黑披肩迎风垂落，百盏朱红灯笼悬垂四周倒映水面。\\r\\n\\r\\nAt 00:02.000\\r\\n35mm低角随击甩停贴身跟拍。醒狮女武者偏左起跳蹬碎积水，踏开赤金火焰莲环前冲 -> 右拳横扫击爆廊前灯笼化作赤金火链抽向右侧，戏曲枪客横持银白花枪硬接震退滑出飞檐，红金火星与气浪沿接触点向右迸射。\\r\\n\\r\\nAt 00:04.200\\r\\n85mm极近局部特写微晃急刹。燃火鎏金拳锋死抵银白枪杆中段，金红火星与冷白气浪沿 contact 点炸裂，金属枪杆受力弯出紧绷弧度。\\r\\n\\r\\nAt 00:05.300\\r\\n50mm侧逆光弧线绕背跟拍。画右戏曲枪客借震退惯性凌空倒翻，背后瞬闪巨大半透明朱黑国风脸谱虚影 -> 银白花枪连刺三道冷白直线枪芒劈裂火链，斜挑逼得醒狮女武者仰身踏空后跃。\\r\\n\\r\\nAt 00:07.800\\r\\n24mm仰角随冲疾甩。醒狮女武者偏右借灯笼链条二次腾跃，周身赤金焰弧卷起数十盏朱红灯笼旋升成火环 -> 俯冲一脚重踹砸裂高台石板，水面炸起巨大环形火冠与漫天水雾。\\r\\n\\r\\nAt 00:09.000\\r\\n50mm固定低机位空镜。被气浪掀歪的朱红宫灯在雨雾中孤悬剧烈晃荡，几片焦黑红纸残屑掠过灯面坠入恢复平静的积水，激起细微涟漪。\\r\\n\\r\\nAt 00:10.000\\r\\n20mm高空俯冲翻平仰挑穿行。戏曲枪客踏着悬空灯阵逆冲拔升，银白花枪拖出锐利冷白弧轨穿过层层红纸灯影，枪尖直刺上方俯冲下来的醒狮女武者。\\r\\n\\r\\nAt 00:12.400\\r\\n18mm极端贴身仰拍。银白枪尖与燃火拳锋在画面斜中正面硬磕，刺眼白金与冷青光晕刹那炸开，环形白色激波撕碎周围悬灯与红纸。\\r\\n\\r\\nAt 00:13.000\\r\\n100mm极近微距凝滞。醒狮女武者锐利双瞳映出逼近的冷白枪尖与背后赤金火海，枪尖距眉心仅余寸许，飞散金屑、红纸残片与雨珠在半空悬停。\\r\\n\\r\\nAt 00:14.200\\r\\n16mm超广角大拉升转弧线环绕。百米高空云海居中对称，醒狮女武者凌空爆燃巨型赤金火龙冲击波，引爆漫天璀璨春节烟火同步绽放夜空；戏曲枪客身前凝结巨幅冷白银色国风脸谱光阵迎击 -> 暖金烟火洪流与冷白枪阵正面撞裂成贯通天地的光柱，火雨与银色光屑铺满整片墨色苍穹。\\r\\n\\r\\nAt 00:17.800\\r\\n24mm中远景稳定缓拉。焦烟弥漫的残破水镜广场飘落余烬与细雨，画左醒狮女武者单膝半跪赤红战袍残破、拳套冒出缕缕青烟，画右戏曲枪客执银白花枪伫立断折飞檐之上枪尖敛芒，远方天际最后一簇烟火余光缓缓散尽。\\r\\n\\r\\n[材质特效与动作质感]\\r\\n物理雨丝湿润反光、积水镜面焦散与热浪折射；醒狮短打绸缎鎏金光泽、戏袍织物垂坠与银白花枪拉丝冷金属反射。三层粒子体系组织大块焦裂木瓦红纸残片、成束赤金烟火流丝与冷白直线枪芒尾迹、细密火星烟尘雾气，能量爆发驱动全场动态冷暖反光。\\r\\n\\r\\n[声音]\\r\\n深夜雨幕轻响与水面滴水声底 -> 低沉醒狮大鼓重擂叠加清亮铜锣起势 -> 戏曲急促板鼓锣鼓经咬合金铁枪鸣与火焰呼啸层层提速 -> 高潮前全部乐器与雨声骤然抽空，仅余宫灯轻晃木轴声与短促屏息 -> 震耳重击爆鸣、万炮齐鸣与漫天春节烟火连续炸裂高潮 -> 悠扬戏曲余音与渐弱火星轻响融入深夜雨声。\\r\\n<<<视频提示词_END>>>\"},\"alias\":false,\"presets\":[\"镜头缓慢推进，主体保持在画面中央\",\"手持感轻微晃动，环境光偏冷\",\"固定机位，人物从画面左侧入画\"],\"rewrite_system\":\"\",\"rewrite_model\":\"\",\"project_key\":\"uid:ea87645d3a34459caefd7b06ca452032\"}",
         "desk_ui": ""
       }
     },
@@ -1067,22 +1067,22 @@
       "properties": {
         "Node name for S&R": "CSGlideCastCS",
         "gcast_project": {
-          "name": "未命名工程 41",
-          "uid": "d105fa16a5d44437b74c9227413a39e9",
+          "name": "未命名工程 42",
+          "uid": "ea87645d3a34459caefd7b06ca452032",
           "shots": [
             {
-              "id": "gzhez3b",
+              "id": "6n5kiru",
               "name": "",
               "state": {
                 "mode": "ref2va",
-                "width": 576,
-                "height": 320,
+                "width": 800,
+                "height": 448,
                 "ratio": "16:9",
-                "length": 243,
+                "length": 481,
                 "pin_head": 0,
                 "pin_tail": 0,
                 "ref_image_size": "match",
-                "ref_video_size": "768",
+                "ref_video_size": 768,
                 "ref_video_fps": 24,
                 "ref_scale_hd": 1,
                 "ref_encode_mode": "video",
@@ -1119,16 +1119,74 @@
                 },
                 "push_whole": false,
                 "chain": {
-                  "name": "",
-                  "clip": "",
-                  "shot": "gzhez3b"
+                  "name": "未命名工程 42",
+                  "clip": "clip_0001",
+                  "shot": "6n5kiru"
                 },
-                "run_result": null
+                "run_result": null,
+                "stage_flow": {
+                  "stages": [
+                    {
+                      "id": 2,
+                      "kind": "latent",
+                      "enabled": true,
+                      "slot": "s1",
+                      "from": [],
+                      "members": [
+                        "276",
+                        "277",
+                        "467",
+                        "492"
+                      ],
+                      "archive": false
+                    },
+                    {
+                      "id": 4,
+                      "kind": "latent",
+                      "enabled": false,
+                      "slot": "s2",
+                      "from": [
+                        2
+                      ],
+                      "members": [
+                        "341",
+                        "468",
+                        "469",
+                        "491",
+                        "973"
+                      ],
+                      "archive": false
+                    },
+                    {
+                      "id": 16,
+                      "kind": "video",
+                      "enabled": false,
+                      "slot": "s3",
+                      "from": [
+                        4
+                      ],
+                      "members": [
+                        "1023",
+                        "1026"
+                      ],
+                      "archive": false
+                    }
+                  ]
+                }
+              },
+              "rack": {
+                "slots": {
+                  "images": [],
+                  "videos": [],
+                  "audios": []
+                },
+                "fps": 0,
+                "audio_out": 0
               }
             }
           ],
           "idx": 0,
-          "gen": 351
+          "gen": 353
         },
         "gcast_theme": "dark",
         "gcast_h": 1211,
@@ -1326,11 +1384,11 @@
         }
       ],
       "widgets_values": [
-        "{\"mode\":\"ref2va\",\"width\":576,\"height\":320,\"ratio\":\"16:9\",\"length\":243,\"pin_head\":0,\"pin_tail\":0,\"ref_image_size\":\"match\",\"ref_video_size\":768,\"ref_video_fps\":24,\"ref_scale_hd\":1,\"ref_encode_mode\":\"video\",\"ref_video_compress\":\"balanced\",\"pace\":2.5,\"prompt\":\"\",\"slots\":{\"first\":{},\"last\":{},\"images\":[{},{},{},{},{},{},{},{},{}],\"videos\":[{},{},{}],\"audios\":[{},{},{}]},\"cont\":{\"mode\":\"latent\"},\"push_whole\":false,\"chain\":{\"name\":\"未命名工程 41\",\"clip\":\"\",\"shot\":\"gzhez3b\"},\"run_result\":null,\"stage_flow\":{\"stages\":[{\"id\":2,\"kind\":\"latent\",\"enabled\":true,\"slot\":\"s1\",\"from\":[],\"members\":[\"276\",\"277\",\"467\",\"492\"],\"archive\":false},{\"id\":4,\"kind\":\"latent\",\"enabled\":true,\"slot\":\"s2\",\"from\":[2],\"members\":[\"341\",\"468\",\"469\",\"491\",\"973\"],\"archive\":false},{\"id\":16,\"kind\":\"video\",\"enabled\":true,\"slot\":\"s3\",\"from\":[4],\"members\":[\"1023\",\"1026\"],\"archive\":true}]}}",
+        "{\"mode\":\"ref2va\",\"width\":800,\"height\":448,\"ratio\":\"16:9\",\"length\":481,\"pin_head\":0,\"pin_tail\":0,\"ref_image_size\":\"match\",\"ref_video_size\":768,\"ref_video_fps\":24,\"ref_scale_hd\":1,\"ref_encode_mode\":\"video\",\"ref_video_compress\":\"balanced\",\"pace\":2.5,\"prompt\":\"\",\"slots\":{\"first\":{},\"last\":{},\"images\":[{},{},{},{},{},{},{},{},{}],\"videos\":[{},{},{}],\"audios\":[{},{},{}]},\"cont\":{\"mode\":\"latent\"},\"push_whole\":false,\"chain\":{\"name\":\"未命名工程 42\",\"clip\":\"\",\"shot\":\"6n5kiru\"},\"run_result\":null,\"stage_flow\":{\"stages\":[{\"id\":2,\"kind\":\"latent\",\"enabled\":true,\"slot\":\"s1\",\"from\":[],\"members\":[\"276\",\"277\",\"467\",\"492\"],\"archive\":false},{\"id\":4,\"kind\":\"latent\",\"enabled\":true,\"slot\":\"s2\",\"from\":[2],\"members\":[\"341\",\"468\",\"469\",\"491\",\"973\"],\"archive\":false},{\"id\":16,\"kind\":\"video\",\"enabled\":true,\"slot\":\"s3\",\"from\":[4],\"members\":[\"1023\",\"1026\"],\"archive\":true}]}}",
         ""
       ],
       "widgets_values_named": {
-        "h3_data": "{\"mode\":\"ref2va\",\"width\":576,\"height\":320,\"ratio\":\"16:9\",\"length\":243,\"pin_head\":0,\"pin_tail\":0,\"ref_image_size\":\"match\",\"ref_video_size\":768,\"ref_video_fps\":24,\"ref_scale_hd\":1,\"ref_encode_mode\":\"video\",\"ref_video_compress\":\"balanced\",\"pace\":2.5,\"prompt\":\"\",\"slots\":{\"first\":{},\"last\":{},\"images\":[{},{},{},{},{},{},{},{},{}],\"videos\":[{},{},{}],\"audios\":[{},{},{}]},\"cont\":{\"mode\":\"latent\"},\"push_whole\":false,\"chain\":{\"name\":\"未命名工程 41\",\"clip\":\"\",\"shot\":\"gzhez3b\"},\"run_result\":null,\"stage_flow\":{\"stages\":[{\"id\":2,\"kind\":\"latent\",\"enabled\":true,\"slot\":\"s1\",\"from\":[],\"members\":[\"276\",\"277\",\"467\",\"492\"],\"archive\":false},{\"id\":4,\"kind\":\"latent\",\"enabled\":true,\"slot\":\"s2\",\"from\":[2],\"members\":[\"341\",\"468\",\"469\",\"491\",\"973\"],\"archive\":false},{\"id\":16,\"kind\":\"video\",\"enabled\":true,\"slot\":\"s3\",\"from\":[4],\"members\":[\"1023\",\"1026\"],\"archive\":true}]}}",
+        "h3_data": "{\"mode\":\"ref2va\",\"width\":800,\"height\":448,\"ratio\":\"16:9\",\"length\":481,\"pin_head\":0,\"pin_tail\":0,\"ref_image_size\":\"match\",\"ref_video_size\":768,\"ref_video_fps\":24,\"ref_scale_hd\":1,\"ref_encode_mode\":\"video\",\"ref_video_compress\":\"balanced\",\"pace\":2.5,\"prompt\":\"\",\"slots\":{\"first\":{},\"last\":{},\"images\":[{},{},{},{},{},{},{},{},{}],\"videos\":[{},{},{}],\"audios\":[{},{},{}]},\"cont\":{\"mode\":\"latent\"},\"push_whole\":false,\"chain\":{\"name\":\"未命名工程 42\",\"clip\":\"\",\"shot\":\"6n5kiru\"},\"run_result\":null,\"stage_flow\":{\"stages\":[{\"id\":2,\"kind\":\"latent\",\"enabled\":true,\"slot\":\"s1\",\"from\":[],\"members\":[\"276\",\"277\",\"467\",\"492\"],\"archive\":false},{\"id\":4,\"kind\":\"latent\",\"enabled\":true,\"slot\":\"s2\",\"from\":[2],\"members\":[\"341\",\"468\",\"469\",\"491\",\"973\"],\"archive\":false},{\"id\":16,\"kind\":\"video\",\"enabled\":true,\"slot\":\"s3\",\"from\":[4],\"members\":[\"1023\",\"1026\"],\"archive\":true}]}}",
         "h3_ui": ""
       }
     },
@@ -1453,7 +1511,7 @@
         "bzOmniTheme": "dark",
         "bzOmniWidth": 793,
         "bzOmniOnlyLinked": true,
-        "bzOmniSlots": "[{\"id\":\"core_unet\",\"port\":0,\"kind\":\"unet\",\"on\":true,\"file\":\"MiniMax-H3\\\\minimax_h3_hybrid_fl2va_ref2va_DopeRef_pruned_int8_convrot.safetensors\",\"dtype\":\"default\"},{\"id\":\"core_clip\",\"port\":1,\"kind\":\"clip\",\"on\":true,\"file\":\"MiniMax-h3\\\\qwen3vl_32b_h3_ultra_uncensored_heretic_w4a8_hq_convrot.safetensors\",\"clip_type\":\"auto\",\"device\":\"default\"},{\"id\":\"core_vae1\",\"port\":2,\"kind\":\"vae\",\"on\":true,\"file\":\"LiveVAE_H3极速视频VAE_二合一.safetensors\",\"label\":\"视频VAE\"},{\"id\":\"core_vae2\",\"port\":3,\"kind\":\"vae\",\"on\":true,\"file\":\"minimax_h3_audio_vae_fp32.safetensors\",\"label\":\"音频VAE\"}]"
+        "bzOmniSlots": "[{\"id\":\"core_unet\",\"port\":0,\"kind\":\"unet\",\"on\":true,\"file\":\"MiniMax-H3\\\\everworld_omni_1.0_pruned_int8_convrot.safetensors\",\"dtype\":\"default\"},{\"id\":\"core_clip\",\"port\":1,\"kind\":\"clip\",\"on\":true,\"file\":\"MiniMax-h3\\\\qwen3vl_32b_h3_ultra_uncensored_heretic_w4a8_hq_convrot.safetensors\",\"clip_type\":\"auto\",\"device\":\"default\"},{\"id\":\"core_vae1\",\"port\":2,\"kind\":\"vae\",\"on\":true,\"file\":\"minimax_h3_video_vae_int8_convrot.safetensors\",\"label\":\"视频VAE\"},{\"id\":\"core_vae2\",\"port\":3,\"kind\":\"vae\",\"on\":true,\"file\":\"minimax_h3_audio_vae_fp32.safetensors\",\"label\":\"音频VAE\"}]"
       },
       "inputs": [],
       "outputs": [
@@ -1495,11 +1553,11 @@
         }
       ],
       "widgets_values": [
-        "[{\"id\":\"core_unet\",\"port\":0,\"kind\":\"unet\",\"on\":true,\"file\":\"MiniMax-H3\\\\minimax_h3_hybrid_fl2va_ref2va_DopeRef_pruned_int8_convrot.safetensors\",\"dtype\":\"default\"},{\"id\":\"core_clip\",\"port\":1,\"kind\":\"clip\",\"on\":true,\"file\":\"MiniMax-h3\\\\qwen3vl_32b_h3_ultra_uncensored_heretic_w4a8_hq_convrot.safetensors\",\"clip_type\":\"auto\",\"device\":\"default\"},{\"id\":\"core_vae1\",\"port\":2,\"kind\":\"vae\",\"on\":true,\"file\":\"LiveVAE_H3极速视频VAE_二合一.safetensors\",\"label\":\"视频VAE\"},{\"id\":\"core_vae2\",\"port\":3,\"kind\":\"vae\",\"on\":true,\"file\":\"minimax_h3_audio_vae_fp32.safetensors\",\"label\":\"音频VAE\"}]",
+        "[{\"id\":\"core_unet\",\"port\":0,\"kind\":\"unet\",\"on\":true,\"file\":\"MiniMax-H3\\\\everworld_omni_1.0_pruned_int8_convrot.safetensors\",\"dtype\":\"default\"},{\"id\":\"core_clip\",\"port\":1,\"kind\":\"clip\",\"on\":true,\"file\":\"MiniMax-h3\\\\qwen3vl_32b_h3_ultra_uncensored_heretic_w4a8_hq_convrot.safetensors\",\"clip_type\":\"auto\",\"device\":\"default\"},{\"id\":\"core_vae1\",\"port\":2,\"kind\":\"vae\",\"on\":true,\"file\":\"minimax_h3_video_vae_int8_convrot.safetensors\",\"label\":\"视频VAE\"},{\"id\":\"core_vae2\",\"port\":3,\"kind\":\"vae\",\"on\":true,\"file\":\"minimax_h3_audio_vae_fp32.safetensors\",\"label\":\"音频VAE\"}]",
         ""
       ],
       "widgets_values_named": {
-        "slots_config": "[{\"id\":\"core_unet\",\"port\":0,\"kind\":\"unet\",\"on\":true,\"file\":\"MiniMax-H3\\\\minimax_h3_hybrid_fl2va_ref2va_DopeRef_pruned_int8_convrot.safetensors\",\"dtype\":\"default\"},{\"id\":\"core_clip\",\"port\":1,\"kind\":\"clip\",\"on\":true,\"file\":\"MiniMax-h3\\\\qwen3vl_32b_h3_ultra_uncensored_heretic_w4a8_hq_convrot.safetensors\",\"clip_type\":\"auto\",\"device\":\"default\"},{\"id\":\"core_vae1\",\"port\":2,\"kind\":\"vae\",\"on\":true,\"file\":\"LiveVAE_H3极速视频VAE_二合一.safetensors\",\"label\":\"视频VAE\"},{\"id\":\"core_vae2\",\"port\":3,\"kind\":\"vae\",\"on\":true,\"file\":\"minimax_h3_audio_vae_fp32.safetensors\",\"label\":\"音频VAE\"}]",
+        "slots_config": "[{\"id\":\"core_unet\",\"port\":0,\"kind\":\"unet\",\"on\":true,\"file\":\"MiniMax-H3\\\\everworld_omni_1.0_pruned_int8_convrot.safetensors\",\"dtype\":\"default\"},{\"id\":\"core_clip\",\"port\":1,\"kind\":\"clip\",\"on\":true,\"file\":\"MiniMax-h3\\\\qwen3vl_32b_h3_ultra_uncensored_heretic_w4a8_hq_convrot.safetensors\",\"clip_type\":\"auto\",\"device\":\"default\"},{\"id\":\"core_vae1\",\"port\":2,\"kind\":\"vae\",\"on\":true,\"file\":\"minimax_h3_video_vae_int8_convrot.safetensors\",\"label\":\"视频VAE\"},{\"id\":\"core_vae2\",\"port\":3,\"kind\":\"vae\",\"on\":true,\"file\":\"minimax_h3_audio_vae_fp32.safetensors\",\"label\":\"音频VAE\"}]",
         "omni_hub_ui": ""
       }
     },
@@ -1710,8 +1768,8 @@
       "id": 1023,
       "type": "banzhangVideoCombine",
       "pos": [
-        8394.118065640487,
-        2499.0338865542444
+        8405.595441711388,
+        2510.979082806366
       ],
       "size": [
         636.7630063571987,
@@ -2277,10 +2335,10 @@
   "config": {},
   "extra": {
     "ds": {
-      "scale": 0.7211748820606454,
+      "scale": 0.7211748820606504,
       "offset": [
-        -1449.375680614357,
-        -2244.101025640906
+        -1659.8609333822665,
+        -2124.5770221413763
       ]
     },
     "frontendVersion": "1.61.17",
