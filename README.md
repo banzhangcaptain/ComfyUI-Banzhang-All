@@ -275,6 +275,16 @@ Three ready-to-use workflows live in [`workflows/`](workflows/) — download a J
 
 Please open a GitHub Issue and include your ComfyUI version plus the last lines of the terminal log.
 
+## Star History
+
+<a href="https://www.star-history.com/#banzhangcaptain/ComfyUI-Banzhang-All&type=date">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=banzhangcaptain/ComfyUI-Banzhang-All&type=date&theme=dark&legend=top-left">
+  <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=banzhangcaptain/ComfyUI-Banzhang-All&type=date&legend=top-left">
+  <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=banzhangcaptain/ComfyUI-Banzhang-All&type=date&legend=top-left">
+</picture>
+</a>
+
 ---
 
 # 中文
@@ -551,3 +561,13 @@ Please open a GitHub Issue and include your ComfyUI version plus the last lines 
 ## 问题反馈
 
 请用 GitHub Issues，提交时附上 ComfyUI 版本与终端最后几行报错。
+
+## 星标增长
+
+<a href="https://www.star-history.com/#banzhangcaptain/ComfyUI-Banzhang-All&type=date">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=banzhangcaptain/ComfyUI-Banzhang-All&type=date&theme=dark&legend=top-left">
+  <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=banzhangcaptain/ComfyUI-Banzhang-All&type=date&legend=top-left">
+  <img alt="星标增长曲线" src="https://api.star-history.com/chart?repos=banzhangcaptain/ComfyUI-Banzhang-All&type=date&legend=top-left">
+</picture>
+</a>

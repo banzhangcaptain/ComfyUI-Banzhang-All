@@ -21,6 +21,8 @@ import torch
 from ..core.magi2_adaptive import (
     check_magi2_runtime_env,
     compute_adaptive_plan,
+    ensure_entropack_runtime,
+    ensure_magi2_base_deps,
     import_official_magi2,
     probe_hardware,
     scan_all_models,
@@ -33,7 +35,7 @@ DEFAULT_CONFIG = {
     "aspect": "16:9",
     "width": 640,
     "height": 352,
-    "seconds": 5.0,
+    "seconds": 5,
     "fps_mode": "12.5",
     "fps": 12.5,
     "speed_preset": "fast6",
@@ -70,6 +72,13 @@ DEFAULT_CONFIG = {
     "fast_grouped_mm": True,
     "save_resume_checkpoint": False,
     "batch_size": 1,
+    "spark_keep_percent": 30.0,
+    "grow": "Off",
+    "refiner_enable": False,
+    "refiner_model": "auto",
+    "refiner_lora": "auto",
+    "refiner_size": "Trained size (about 2.1x)",
+    "refiner_noise": 220,
     "rack_first_frame_slot": "auto",
     "rack_ref_image_slot": "auto",
     "rack_guide_audio_slot": "auto",
@@ -84,7 +93,7 @@ try:
     @PromptServer.instance.routes.get("/bz_magi2/probe")
     async def bz_magi2_probe(request):
         q = request.rel_url.query
-        extra_dir = (q.get("extra_dir") or "").strip()
+        extra_dir = (q.get("extra_dir") or "").strip().strip('"').strip("'").strip()
         strategy = (q.get("strategy") or "balanced").strip()
         try:
             width = int(float(q.get("width") or 640))
@@ -95,9 +104,9 @@ try:
         except Exception:
             height = 352
         try:
-            seconds = float(q.get("seconds") or 5.0)
+            seconds = max(0, min(30, int(round(float(q.get("seconds") or 5)))))
         except Exception:
-            seconds = 5.0
+            seconds = 5
         try:
             fps = float(q.get("fps") or 12.5)
         except Exception:
@@ -175,10 +184,27 @@ def _is_existing_path(val):
 
 
 def _resolve_component_sel(kind, raw_sel, models_info, paths_mod):
-    """将 'auto' 在 ComfyUI 默认目录缺失时自动回退到用户外部目录中扫到的组件，并避免传裸 'auto' 给 resolve_asset。"""
-    sel = str(raw_sel or "auto").strip() or "auto"
+    """将 'auto' 解析为真实组件：若用户指定了有效外部目录且扫到对应组件，优先使用外部目录，否则回退 ComfyUI 默认目录。"""
+    sel = str(raw_sel or "auto").strip().strip('"').strip("'").strip() or "auto"
     if sel != "auto":
+        if _is_existing_path(sel):
+            return sel
+        # 若不是现存绝对路径，检查是否仍在默认目录中；找不到则回退 auto 逻辑
+        try:
+            if sel in (paths_mod.discover_models(kind) or {}):
+                return sel
+        except Exception:
+            pass
+        # 尝试按文件名匹配外部目录已扫到的项
+        ext_fb_any = (models_info.get("ext_fallbacks") or {}).get(kind, "")
+        if ext_fb_any and _is_existing_path(ext_fb_any):
+            return ext_fb_any
         return sel
+
+    ext_fb = (models_info.get("ext_fallbacks") or {}).get(kind, "")
+    if models_info.get("extra_dir_valid") and ext_fb and _is_existing_path(ext_fb):
+        return ext_fb
+
     try:
         discovered = paths_mod.discover_models(kind)
         if discovered:
@@ -189,7 +215,6 @@ def _resolve_component_sel(kind, raw_sel, models_info, paths_mod):
                 return choices[0]
     except Exception:
         pass
-    ext_fb = (models_info.get("ext_fallbacks") or {}).get(kind, "")
     if ext_fb and _is_existing_path(ext_fb):
         return ext_fb
     return "auto"
@@ -251,6 +276,7 @@ class BanZhang_MAGI2Studio:
         unique_id=None,
     ):
         t0 = time.time()
+        ensure_magi2_base_deps()
         env_issues = check_magi2_runtime_env()
         if env_issues:
             raise RuntimeError(
@@ -291,10 +317,10 @@ class BanZhang_MAGI2Studio:
             rack_note = rack_res["summary"]
             print("🗂️ [班长·MAGI-2] 已接入媒体架/文案台 → {}".format(rack_note))
 
-        extra_dir = str(cfg.get("extra_dir") or "").strip()
+        extra_dir = str(cfg.get("extra_dir") or "").strip().strip('"').strip("'").strip()
         width = max(64, int(cfg.get("width") or 640) // 16 * 16)
         height = max(64, int(cfg.get("height") or 352) // 16 * 16)
-        seconds = max(0.0, min(30.0, float(cfg.get("seconds") if cfg.get("seconds") is not None else 5.0)))
+        seconds = max(0, min(30, int(round(float(cfg.get("seconds") if cfg.get("seconds") is not None else 5)))))
         fps = max(1.0, min(60.0, float(cfg.get("fps") or 12.5)))
         batch_size = max(1, min(16, int(cfg.get("batch_size") or 1)))
         strategy = str(cfg.get("strategy") or "balanced")
@@ -338,17 +364,31 @@ class BanZhang_MAGI2Studio:
             prefetch = plan["prefetch"]
             fast_grouped_mm = plan["fast_grouped_mm"]
 
-        # 2. 解析主模型路径
-        model_sel = str(cfg.get("model") or "").strip()
+        # 2. 解析主模型路径（兼容工作流残留旧模型名：若当前所选不存在，自动匹配外部盘/已发现模型）
+        model_sel = str(cfg.get("model") or "").strip().strip('"').strip("'").strip()
+        avail_model_opts = models_info.get("models") or []
+        avail_model_vals = {m["value"] for m in avail_model_opts}
+        if model_sel and not _is_existing_path(model_sel) and model_sel not in avail_model_vals:
+            # 优先按目录/文件名匹配外部盘或本机已扫到的同名模型
+            base_low = Path(model_sel).name.lower()
+            matched = ""
+            for m in avail_model_opts:
+                if Path(m["value"]).name.lower() == base_low:
+                    matched = m["value"]
+                    break
+            model_sel = matched or models_info["defaults"].get("model", "")
         if not model_sel:
             model_sel = models_info["defaults"].get("model", "")
         if not model_sel:
             raise RuntimeError(
-                "未找到任何 MAGI-2 视频主模型。请检查模型目录或在节点中填写「外部模型目录」并点击刷新扫描。"
+                "未找到任何 MAGI-2 视频主模型。请检查模型目录或在节点中填写「外部模型目录」（支持任意盘符）并点击扫描。"
             )
 
         model_override = model_sel if _is_existing_path(model_sel) else ""
         model_name_arg = model_sel
+
+        if "entropack" in Path(model_sel).name.lower():
+            ensure_entropack_runtime()
 
         print(
             "🎬 [班长·MAGI-2全能引擎] GPU: {} ({}) | 空闲显存 {:.1f}/{:.1f}G | 可用内存 {:.1f}/{:.1f}G".format(
@@ -370,11 +410,12 @@ class BanZhang_MAGI2Studio:
                 attention_backend,
             )
         )
+        sec_label = "单帧" if seconds <= 0 else "{}s".format(seconds)
         print(
-            "📐 [班长·MAGI-2规格] {}x{} | 时长 {:.1f}s | 帧率 {} fps | {} 步 | seed={}".format(
+            "📐 [班长·MAGI-2规格] {}x{} | 时长 {} | 帧率 {} fps | {} 步 | seed={}".format(
                 width,
                 height,
-                seconds,
+                sec_label,
                 fps,
                 int(cfg.get("steps") or 6),
                 int(cfg.get("seed") if cfg.get("seed") is not None else -1),
@@ -396,10 +437,21 @@ class BanZhang_MAGI2Studio:
             model_path_override=model_override,
         )
 
-        # 4. 挂载加速 LoRA（按用户选择或自动推荐）
-        lora_sel = str(cfg.get("lora") or "auto").strip()
+        # 4. 挂载加速 LoRA（按用户选择或自动推荐；若工作流残留旧 LoRA 不存在则自动回退）
+        lora_sel = str(cfg.get("lora") or "auto").strip().strip('"').strip("'").strip()
         if lora_sel == "auto":
             lora_sel = models_info["defaults"].get("lora", "none")
+        elif lora_sel and lora_sel.lower() != "none":
+            avail_lora_opts = models_info.get("loras") or []
+            avail_lora_vals = {x["value"] for x in avail_lora_opts}
+            if not _is_existing_path(lora_sel) and lora_sel not in avail_lora_vals:
+                base_low = Path(lora_sel).name.lower()
+                matched_lr = ""
+                for x in avail_lora_opts:
+                    if x["value"] != "none" and Path(x["value"]).name.lower() == base_low:
+                        matched_lr = x["value"]
+                        break
+                lora_sel = matched_lr or models_info["defaults"].get("lora", "none")
 
         lora_used_label = "未使用"
         if lora_sel and lora_sel.lower() != "none":
@@ -435,28 +487,58 @@ class BanZhang_MAGI2Studio:
         ref_spec = None
         ref_latents = None
         if ref_image is not None:
-            if "@Image1" not in prompt_str:
-                prompt_str = "@Image1 " + prompt_str
+            if not any(tag in prompt_str for tag in ("@Image1", "figure_1", "ref_1")):
+                prompt_str = "figure_1 " + prompt_str
             ref_media_node = nodes_mod.MAGI2W4A8ReferenceMedia()
-            (ref_spec,) = ref_media_node.build(images=ref_image)
+            if hasattr(ref_image, "ndim") and ref_image.ndim == 4 and ref_image.shape[0] > 1:
+                batch_n = int(ref_image.shape[0])
+                for idx in range(0, batch_n, 4):
+                    chunk = ref_image[idx : idx + 4]
+                    kw = {"prev_refs": ref_spec, "image": chunk[0:1]}
+                    if chunk.shape[0] > 1:
+                        kw["image_2"] = chunk[1:2]
+                    if chunk.shape[0] > 2:
+                        kw["image_3"] = chunk[2:3]
+                    if chunk.shape[0] > 3:
+                        kw["image_4"] = chunk[3:4]
+                    (ref_spec,) = ref_media_node.build(**kw)
+            else:
+                (ref_spec,) = ref_media_node.build(image=ref_image)
+
+            ref_vae_arg = i2v_vae_sel
+            if not ref_vae_arg or ref_vae_arg == "auto":
+                avail_v = paths_mod.choices_for("vae")
+                ref_vae_arg = avail_v[0] if avail_v else "Wan2.2_VAE.pth"
+            ref_aud_arg = audio_dec_sel
+            if not ref_aud_arg or ref_aud_arg == "auto":
+                avail_a = paths_mod.choices_for("audio_decoder")
+                ref_aud_arg = avail_a[0] if avail_a else "ear_vae"
+
             enc_ref_node = nodes_mod.MAGI2W4A8EncodeReferences()
             (ref_latents,) = enc_ref_node.encode(
                 references=ref_spec,
-                vae_name=i2v_vae_sel,
+                vae=ref_vae_arg,
+                audio_decoder=ref_aud_arg,
+                audio_stats_override=audio_stats_override,
             )
 
         # 6. 文本编码（调用官方 MAGI2W4A8TextEncode）
         text_encoder_node = nodes_mod.MAGI2W4A8TextEncode()
         tokenizer_dir = ""
+        tok_candidates = []
         if _is_existing_path(te_sel):
             te_p = Path(te_sel).expanduser()
             parent = te_p.parent if te_p.is_file() else te_p
-            for cand in (parent / "Qwen3.5-27B", parent / "text_encoder", parent):
-                if (cand / "config.json").is_file() and (
-                    (cand / "tokenizer.json").is_file() or (cand / "tokenizer_config.json").is_file()
-                ):
-                    tokenizer_dir = str(cand)
-                    break
+            tok_candidates.extend([parent / "Qwen3.5-27B", parent / "text_encoder", parent])
+        if extra_dir and _is_existing_path(extra_dir):
+            ext_root = Path(extra_dir).expanduser()
+            tok_candidates.extend([ext_root / "Qwen3.5-27B", ext_root / "text_encoder", ext_root])
+        for cand in tok_candidates:
+            if (cand / "config.json").is_file() and (
+                (cand / "tokenizer.json").is_file() or (cand / "tokenizer_config.json").is_file()
+            ):
+                tokenizer_dir = str(cand)
+                break
 
         (positive_cond,) = text_encoder_node.encode(
             text_encoder=te_sel,
@@ -466,9 +548,14 @@ class BanZhang_MAGI2Studio:
             tokenizer_dir=tokenizer_dir,
         )
 
-        # 7. 构建潜空间（支持 12.5 / 25.0 预设以及手动自定义 fps，兼容外部 VAE/EAR 路径）
-        use_standard_empty = (fps in (12.5, 25.0)) and (
-            guide_audio is None or not _is_existing_path(audio_dec_sel)
+        # 7. 构建潜空间（支持 12.5 / 25.0 预设以及手动自定义 fps，完整透传外部 VAE/EAR/audio_stats 路径）
+        if guide_audio is not None and seconds <= 0:
+            raise ValueError("单帧模式（时长=0）不支持引导音频，请将时长调至 1 秒以上，或在槽位绑定条把引导音频设为「不使用」。")
+
+        use_standard_empty = (
+            (fps in (12.5, 25.0))
+            and (guide_audio is None)
+            and (first_frame is None or not _is_existing_path(i2v_vae_sel))
         )
         if use_standard_empty:
             empty_node = nodes_mod.MAGI2EmptyLatent()
@@ -481,10 +568,10 @@ class BanZhang_MAGI2Studio:
                 first_frame=first_frame,
                 vae=None,
                 vae_name=i2v_vae_sel,
-                guide_audio=guide_audio,
+                guide_audio=None,
             )
         else:
-            # 自定义帧率或外部 EAR VAE 路径：按官方相同契约组装 latent_dict
+            # 自定义帧率、引导音频或外部路径：按官方相同契约组装 latent_dict，并透传 audio_stats_override
             ff_lat = None
             if first_frame is not None:
                 if _is_existing_path(i2v_vae_sel):
@@ -496,7 +583,11 @@ class BanZhang_MAGI2Studio:
                         vae_name_eff = avail_v[0] if avail_v else "Wan2.2_VAE.pth"
                     vae_path = paths_mod.resolve_asset("vae", vae_name_eff)
                 ff_lat = pipeline_mod.encode_first_frame(
-                    first_frame, width, height, vae_path, model_bundle["code_dir"]
+                    vae_path=vae_path,
+                    image=first_frame,
+                    width=width,
+                    height=height,
+                    code_dir=model_bundle["code_dir"],
                 )
             ga_dict = None
             if guide_audio is not None:
@@ -537,6 +628,10 @@ class BanZhang_MAGI2Studio:
         # 面板已内置高清动态预览 (live_metrics / film_cb)，禁用底层潜空间伪彩 b_preview，避免节点底部出现花色叠图
         preview_step = 0
         save_resume = bool(cfg.get("save_resume_checkpoint", False))
+        spark_keep_percent = max(5.0, min(95.0, float(cfg.get("spark_keep_percent") or 30.0)))
+        grow_mode = str(cfg.get("grow") or "Off")
+        if grow_mode not in ("Off", "2 sizes", "3 sizes"):
+            grow_mode = "Off"
 
         sampler_node = nodes_mod.MAGI2Sampler()
         samples_dict, sampler_report = sampler_node.sample(
@@ -553,11 +648,99 @@ class BanZhang_MAGI2Studio:
             video_shift=video_shift,
             audio_shift=audio_shift,
             attention_backend=attention_backend,
+            spark_keep_percent=spark_keep_percent,
             preview_step=preview_step,
             save_resume_checkpoint=save_resume,
             ref_latents=ref_latents,
+            grow=grow_mode,
             unique_id=unique_id,
         )
+
+        # 8.5 可选 Refiner 1 步高清放大精修（12.5 fps → ~2x 分辨率 & 25 fps，声音原样保留）
+        refiner_note = ""
+        if bool(cfg.get("refiner_enable", False)):
+            refiner_mod = mods.get("refiner")
+            if refiner_mod is None:
+                raise RuntimeError("当前内置引擎缺少 Refiner 模块，无法启用精修。")
+            if float(samples_dict.get("fps", fps)) != 12.5:
+                raise ValueError("Refiner 精修会自动将帧率翻倍至 25 fps，请先把「帧率」设为 12.5 fps 再开启精修。")
+
+            def _resolve_refiner_file(sel_val, is_adapter):
+                s = str(sel_val or "auto").strip().strip('"').strip("'").strip()
+                if s and s != "auto" and _is_existing_path(s):
+                    return s
+                fb_key = "refiner_lora" if is_adapter else "refiner"
+                ext_fb = (models_info.get("ext_fallbacks") or {}).get(fb_key, "")
+                if s == "auto":
+                    if models_info.get("extra_dir_valid") and ext_fb and _is_existing_path(ext_fb):
+                        return ext_fb
+                    found_map = refiner_mod._found() if is_adapter else refiner_mod._found(("diffusion_models", "magi2"))
+                    cands = [str(p) for n, p in found_map.items() if refiner_mod._is_adapter(n) == is_adapter]
+                    if cands:
+                        return cands[0]
+                    if ext_fb and _is_existing_path(ext_fb):
+                        return ext_fb
+                    raise FileNotFoundError(
+                        "未找到 MAGI-2 Refiner {}。请下载 magi2_refiner_int8_convrot.safetensors（7 GB）与 "
+                        "magi2_refiner_distill_1step_lora.safetensors 放入外部模型目录或 ComfyUI/models 对应目录。".format(
+                            "1步精修 LoRA" if is_adapter else "精修模型"
+                        )
+                    )
+                return refiner_mod.where(s)
+
+            ref_model_path = _resolve_refiner_file(cfg.get("refiner_model"), False)
+            ref_lora_path = _resolve_refiner_file(cfg.get("refiner_lora"), True)
+            ref_size_mode = str(cfg.get("refiner_size") or "Trained size (about 2.1x)")
+            ref_noise = max(1, min(600, int(cfg.get("refiner_noise") or 220)))
+
+            import comfy.model_management as mm
+            import comfy.utils as comfy_utils
+
+            r_device = mm.get_torch_device()
+            r_w, r_h = int(samples_dict["width"]), int(samples_dict["height"])
+            r_w, r_h = (r_w * 2, r_h * 2) if ref_size_mode == "Exactly 2x" else refiner_mod.trained_size(r_w, r_h)
+            r_texts = positive_cond.get("texts") or [positive_cond["text"]]
+            r_prompts = positive_cond.get("prompts") or [positive_cond.get("prompt", prompt_str)]
+            try:
+                if _is_existing_path(te_sel):
+                    te_path_for_ref = Path(te_sel).expanduser()
+                else:
+                    te_path_for_ref = paths_mod.resolve_asset("text_encoder", te_sel)
+                r_texts = pipeline_mod.encode_plain(te_path_for_ref, r_prompts, model_bundle["code_dir"])
+            except Exception as _te_err:
+                print("⚠️ [班长·MAGI-2 Refiner] 纯文本重编码跳过，复用采样提示词特征: {}".format(_te_err))
+
+            mm.unload_all_models()
+            mm.soft_empty_cache()
+            r_t0 = time.perf_counter()
+            print(
+                "✨ [班长·MAGI-2 Refiner] 开始 1 步高清精修: {}x{}@12.5fps → {}x{}@25fps | 模型={} | LoRA={}".format(
+                    samples_dict["width"],
+                    samples_dict["height"],
+                    r_w,
+                    r_h,
+                    Path(ref_model_path).name,
+                    Path(ref_lora_path).name,
+                )
+            )
+            r_weights = refiner_mod.load(ref_model_path, ref_lora_path, r_device)
+            r_bar = comfy_utils.ProgressBar(refiner_mod.LAYERS)
+
+            def _r_tick(_):
+                mm.throw_exception_if_processing_interrupted()
+                r_bar.update(1)
+
+            try:
+                samples_dict = refiner_mod.refine(
+                    samples_dict, r_texts, r_weights, r_w, r_h, seed, r_device, _r_tick, ref_noise
+                )
+            finally:
+                del r_weights
+                mm.soft_empty_cache()
+            r_sec = time.perf_counter() - r_t0
+            width, height = r_w, r_h
+            refiner_note = "已开启 ({}x{} @ 25fps, 耗时 {:.1f}s)".format(r_w, r_h, r_sec)
+            print("✨ [班长·MAGI-2 Refiner] 精修完成，耗时 {:.1f}s".format(r_sec))
 
         # 9. 解码（调用官方 MAGI2Decode）
         decode_node = nodes_mod.MAGI2Decode()
@@ -586,8 +769,9 @@ class BanZhang_MAGI2Studio:
                 attention_backend,
             ),
             "模型: {} | LoRA: {}".format(Path(model_sel).name, lora_used_label),
-            "规格: {}x{} · {:.1f}s @ {} fps · {} 步 · seed={}".format(
-                width, height, seconds, fps_out, steps, seed
+            "精修: {}".format(refiner_note or "关闭"),
+            "规格: {}x{} · {} @ {} fps · {} 步 · seed={}".format(
+                width, height, sec_label, fps_out, steps, seed
             ),
             "总耗时: {:.1f} 秒".format(elapsed),
         ]

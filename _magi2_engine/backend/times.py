@@ -32,11 +32,12 @@ def tokens(width: int, height: int, seconds: float, fps: float) -> int:
     return frames * (int(width) // 16) * (int(height) // 16)
 
 
-def record(model: str, speed_mode: str, size: int, batch: int, steps: int, seconds: float) -> None:
+def record(model: str, speed_mode: str, size: int, batch: int, steps: int, seconds: float, attention: str = "") -> None:
     """Keeps the time of one finished run. Never raises: a full disk must not lose a clip."""
     if seconds <= 0 or steps <= 0:
         return
-    row = {"model": model, "speed_mode": speed_mode, "tokens": int(size), "batch": int(batch), "s_per_step": round(seconds / steps, 2)}
+    row = {"model": model, "speed_mode": speed_mode, "tokens": int(size), "batch": int(batch), "s_per_step": round(seconds / steps, 2),
+           "steps": int(steps), "attention": attention}
     try:
         with _LOCK:
             rows = [*_load(), row][-_KEEP:]

@@ -11,6 +11,7 @@ import { readUpstreamRackSlots, buildSlotOptions, fillSelect } from "./banzhang_
 // ═══════════════════════════════════════════════════════════════════════
 
 const NODE_TYPE = "BanZhang_MAGI2Studio";
+const THEME_KEY = "bzMagi2Theme";
 const DEFAULT_WIDTH = 740;
 const DENSE_LAYERS = new Set([0, 1, 38, 39]);
 
@@ -29,13 +30,113 @@ const OUTPUT_LABELS = {
     report: "运行报告",
 };
 
-const ASPECT_PRESETS = [
-    { key: "16:9", label: "16:9 标清", w: 640, h: 352 },
-    { key: "9:16", label: "9:16 竖屏", w: 352, h: 640 },
-    { key: "1:1", label: "1:1 方形", w: 512, h: 512 },
-    { key: "16:9_hd", label: "16:9 高清", w: 896, h: 512 },
-    { key: "720p", label: "720p 超清", w: 1280, h: 720 },
-];
+const CANVAS_PRESETS = {
+    "16:9": {
+        label: "16:9",
+        desc: "横屏宽画幅",
+        defaultIdx: 6,
+        sizes: [
+            { w: 1344, h: 768, tag: "超清原生" },
+            { w: 1280, h: 720, tag: "720p" },
+            { w: 1120, h: 640, tag: "高清" },
+            { w: 1024, h: 576, tag: "" },
+            { w: 896, h: 512, tag: "540p" },
+            { w: 800, h: 448, tag: "均衡" },
+            { w: 640, h: 352, tag: "推荐 · 精修起手" },
+            { w: 576, h: 320, tag: "极速草图" },
+        ],
+    },
+    "9:16": {
+        label: "9:16",
+        desc: "竖屏短视频",
+        defaultIdx: 6,
+        sizes: [
+            { w: 768, h: 1344, tag: "超清原生" },
+            { w: 720, h: 1280, tag: "720p" },
+            { w: 640, h: 1120, tag: "高清" },
+            { w: 576, h: 1024, tag: "" },
+            { w: 512, h: 896, tag: "540p" },
+            { w: 448, h: 800, tag: "均衡" },
+            { w: 352, h: 640, tag: "推荐 · 精修起手" },
+            { w: 320, h: 576, tag: "极速草图" },
+        ],
+    },
+    "1:1": {
+        label: "1:1",
+        desc: "方形构图",
+        defaultIdx: 4,
+        sizes: [
+            { w: 1024, h: 1024, tag: "超清" },
+            { w: 896, h: 896, tag: "高清" },
+            { w: 768, h: 768, tag: "中清" },
+            { w: 640, h: 640, tag: "均衡" },
+            { w: 512, h: 512, tag: "推荐" },
+            { w: 384, h: 384, tag: "极速草图" },
+        ],
+    },
+    "4:3": {
+        label: "4:3",
+        desc: "经典横屏",
+        defaultIdx: 4,
+        sizes: [
+            { w: 1152, h: 864, tag: "超清" },
+            { w: 1024, h: 768, tag: "高清" },
+            { w: 896, h: 672, tag: "中清" },
+            { w: 768, h: 576, tag: "均衡" },
+            { w: 640, h: 480, tag: "推荐" },
+            { w: 512, h: 384, tag: "极速草图" },
+        ],
+    },
+    "3:4": {
+        label: "3:4",
+        desc: "经典竖屏",
+        defaultIdx: 4,
+        sizes: [
+            { w: 864, h: 1152, tag: "超清" },
+            { w: 768, h: 1024, tag: "高清" },
+            { w: 672, h: 896, tag: "中清" },
+            { w: 576, h: 768, tag: "均衡" },
+            { w: 480, h: 640, tag: "推荐" },
+            { w: 384, h: 512, tag: "极速草图" },
+        ],
+    },
+    "21:9": {
+        label: "21:9",
+        desc: "电影宽银幕",
+        defaultIdx: 3,
+        sizes: [
+            { w: 1344, h: 576, tag: "超清" },
+            { w: 1120, h: 480, tag: "高清" },
+            { w: 896, h: 384, tag: "均衡" },
+            { w: 736, h: 320, tag: "推荐" },
+        ],
+    },
+};
+
+const CANVAS_ASPECT_KEYS = Object.keys(CANVAS_PRESETS);
+
+function resolveCanvasAspect(cfg) {
+    if (cfg.aspect && CANVAS_PRESETS[cfg.aspect]) return cfg.aspect;
+    const w = Number(cfg.width) || 640;
+    const h = Number(cfg.height) || 352;
+    for (const key of CANVAS_ASPECT_KEYS) {
+        if (CANVAS_PRESETS[key].sizes.some((s) => s.w === w && s.h === h)) {
+            return key;
+        }
+    }
+    const r = w / Math.max(1, h);
+    let best = "16:9";
+    let bestDiff = Infinity;
+    for (const key of CANVAS_ASPECT_KEYS) {
+        const [a, b] = key.split(":").map(Number);
+        const diff = Math.abs(r - a / b);
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            best = key;
+        }
+    }
+    return best;
+}
 
 const DEFAULT_CFG = {
     mode: "t2v",
@@ -43,7 +144,7 @@ const DEFAULT_CFG = {
     aspect: "16:9",
     width: 640,
     height: 352,
-    seconds: 5.0,
+    seconds: 5,
     fps_mode: "12.5",
     fps: 12.5,
     speed_preset: "fast6",
@@ -80,13 +181,20 @@ const DEFAULT_CFG = {
     fast_grouped_mm: true,
     save_resume_checkpoint: false,
     batch_size: 1,
+    spark_keep_percent: 30.0,
+    grow: "Off",
+    refiner_enable: false,
+    refiner_model: "auto",
+    refiner_lora: "auto",
+    refiner_size: "Trained size (about 2.1x)",
+    refiner_noise: 220,
     rack_first_frame_slot: "auto",
     rack_ref_image_slot: "auto",
     rack_guide_audio_slot: "auto",
     rack_strip_tags: true,
 };
 
-// ── 注入局部作用域 CSS（方案 A：柔和雾紫白 Bento 质感）────────────────
+// ── 注入局部作用域 CSS（白瓷 / 星夜暗室 双主题 Bento 工作台）────────────
 (function injectCss() {
     const ID = "bz-magi2-studio-css";
     if (document.getElementById(ID)) return;
@@ -95,13 +203,95 @@ const DEFAULT_CFG = {
     style.textContent = `
 .bzm-host{width:100%;box-sizing:border-box;display:block}
 .bzm-root{
+    --bm-bg:linear-gradient(155deg,#F5F6FC 0%,#ECEFF9 100%);
+    --bm-border:#DFE3F0;
+    --bm-inset:inset 0 1px 0 rgba(255,255,255,.85);
+    --bm-card:#FFFFFF;
+    --bm-card-bd:#E6E9F4;
+    --bm-card-shadow:0 3px 12px rgba(15,23,42,.035);
+    --bm-surf:#FAFBFD;
+    --bm-surf2:#F8F9FD;
+    --bm-seg-bg:#F1F3FA;
+    --bm-ink:#18181B;
+    --bm-ink-strong:#0F172A;
+    --bm-ink2:#334155;
+    --bm-ink3:#64748B;
+    --bm-line:#DCE1EF;
+    --bm-line-soft:#E2E6F2;
+    --bm-accent:#5B5FEF;
+    --bm-accent2:#6366F1;
+    --bm-accent-hi:#4F46E5;
+    --bm-accent-ink:#4338CA;
+    --bm-accent-soft:#EEF2FF;
+    --bm-accent-bd:#C7D2FE;
+    --bm-btn-hover-bg:#F8F9FF;
+    --bm-btn-dark:#18181B;
+    --bm-btn-dark-hover:#27272A;
+    --bm-pill-lime-bg:#D9F99D;
+    --bm-pill-lime-bd:#BEF264;
+    --bm-pill-lime-ink:#166534;
+    --bm-pill-amber-bg:#FEF3C7;
+    --bm-pill-amber-bd:#FDE68A;
+    --bm-pill-amber-ink:#92400E;
+    --bm-seg-off:#E8ECF5;
+    --bm-lslot:#E2E8F0;
+    --bm-lslot-cur:#18181B;
+    --bm-chart-grid:#EDF0F7;
+    --bm-chart-grid-b:#E2E8F0;
+    --bm-chart-dot-v:#CBD5E1;
+    --bm-chart-dot-a:#E2E8F0;
+    --bm-ext-bg:#F1F5F9;
+    --bm-film-bd:#CBD5E1;
+    color-scheme:light;
     width:100%;box-sizing:border-box;
-    background:linear-gradient(155deg,#F5F6FC 0%,#ECEFF9 100%);
-    border:1px solid #DFE3F0;border-radius:16px;
-    padding:12px;color:#18181B;
+    background:var(--bm-bg);
+    border:1px solid var(--bm-border);border-radius:16px;
+    padding:12px;color:var(--bm-ink);
     font-family:'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;
     font-size:12px;line-height:1.4;user-select:none;
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.85);
+    box-shadow:var(--bm-inset);
+}
+.bzm-root[data-theme="dark"]{
+    --bm-bg:linear-gradient(155deg,#141722 0%,#10131C 100%);
+    --bm-border:rgba(255,255,255,.10);
+    --bm-inset:inset 0 1px 0 rgba(255,255,255,.06);
+    --bm-card:#1B1F2B;
+    --bm-card-bd:rgba(255,255,255,.08);
+    --bm-card-shadow:0 4px 14px rgba(0,0,0,.28);
+    --bm-surf:#222736;
+    --bm-surf2:#262C3D;
+    --bm-seg-bg:#141824;
+    --bm-ink:#F1F5F9;
+    --bm-ink-strong:#F8FAFC;
+    --bm-ink2:#CBD5E1;
+    --bm-ink3:#94A3B8;
+    --bm-line:rgba(255,255,255,.14);
+    --bm-line-soft:rgba(255,255,255,.09);
+    --bm-accent:#6366F1;
+    --bm-accent2:#818CF8;
+    --bm-accent-hi:#A5B4FC;
+    --bm-accent-ink:#C7D2FE;
+    --bm-accent-soft:rgba(99,102,241,.20);
+    --bm-accent-bd:rgba(129,140,248,.48);
+    --bm-btn-hover-bg:rgba(99,102,241,.16);
+    --bm-btn-dark:#6366F1;
+    --bm-btn-dark-hover:#4F46E5;
+    --bm-pill-lime-bg:rgba(163,230,53,.18);
+    --bm-pill-lime-bd:rgba(163,230,53,.42);
+    --bm-pill-lime-ink:#BEF264;
+    --bm-pill-amber-bg:rgba(245,158,11,.18);
+    --bm-pill-amber-bd:rgba(245,158,11,.42);
+    --bm-pill-amber-ink:#FCD34D;
+    --bm-seg-off:#2A3042;
+    --bm-lslot:#2A3042;
+    --bm-lslot-cur:#F8FAFC;
+    --bm-chart-grid:rgba(255,255,255,.07);
+    --bm-chart-grid-b:rgba(255,255,255,.13);
+    --bm-chart-dot-v:#475569;
+    --bm-chart-dot-a:#334155;
+    --bm-ext-bg:#141824;
+    --bm-film-bd:rgba(255,255,255,.14);
+    color-scheme:dark;
 }
 .bzm-root *{box-sizing:border-box}
 .bzm-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
@@ -113,134 +303,134 @@ const DEFAULT_CFG = {
     font-size:15px;font-weight:700;box-shadow:0 4px 12px rgba(99,102,241,.28);
 }
 .bzm-title-wrap{min-width:0}
-.bzm-title{font-size:14.5px;font-weight:700;color:#111827;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bzm-sub{font-size:11px;color:#64748B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bzm-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.bzm-title{font-size:14.5px;font-weight:700;color:var(--bm-ink-strong);letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bzm-sub{font-size:11px;color:var(--bm-ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bzm-actions{display:flex;align-items:center;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
 .bzm-pill{
     display:inline-flex;align-items:center;gap:5px;
     padding:4px 10px;border-radius:999px;font-size:11px;font-weight:600;
-    background:#FFFFFF;border:1px solid #E2E6F2;color:#334155;
+    background:var(--bm-card);border:1px solid var(--bm-line-soft);color:var(--bm-ink2);
     white-space:nowrap;
 }
-.bzm-pill-lime{background:#D9F99D;border-color:#BEF264;color:#166534}
-.bzm-pill-indigo{background:#EEF2FF;border-color:#C7D2FE;color:#4338CA}
-.bzm-pill-amber{background:#FEF3C7;border-color:#FDE68A;color:#92400E}
+.bzm-pill-lime{background:var(--bm-pill-lime-bg);border-color:var(--bm-pill-lime-bd);color:var(--bm-pill-lime-ink)}
+.bzm-pill-indigo{background:var(--bm-accent-soft);border-color:var(--bm-accent-bd);color:var(--bm-accent-ink)}
+.bzm-pill-amber{background:var(--bm-pill-amber-bg);border-color:var(--bm-pill-amber-bd);color:var(--bm-pill-amber-ink)}
 .bzm-pill-dot{width:7px;height:7px;border-radius:50%;background:#22C55E;flex-shrink:0}
 .bzm-btn{
-    border:1px solid #DCE1EF;background:#FFFFFF;color:#334155;
+    border:1px solid var(--bm-line);background:var(--bm-card);color:var(--bm-ink2);
     border-radius:999px;padding:4px 10px;font-size:11px;font-weight:600;
     cursor:pointer;transition:all .15s ease;font-family:inherit;white-space:nowrap;
 }
-.bzm-btn:hover{border-color:#6366F1;color:#4F46E5;background:#F8F9FF}
-.bzm-btn-dark{background:#18181B;border-color:#18181B;color:#FFFFFF}
-.bzm-btn-dark:hover{background:#27272A;color:#FFFFFF;border-color:#27272A}
+.bzm-btn:hover{border-color:var(--bm-accent2);color:var(--bm-accent-hi);background:var(--bm-btn-hover-bg)}
+.bzm-btn-dark{background:var(--bm-btn-dark);border-color:var(--bm-btn-dark);color:#FFFFFF}
+.bzm-btn-dark:hover{background:var(--bm-btn-dark-hover);color:#FFFFFF;border-color:var(--bm-btn-dark-hover)}
 
 .bzm-grid{display:grid;grid-template-columns:1.12fr 1fr;gap:10px;margin-bottom:10px}
 .bzm-col{display:flex;flex-direction:column;gap:10px;min-width:0}
 .bzm-card{
-    background:#FFFFFF;border:1px solid #E6E9F4;border-radius:14px;
-    padding:10px 12px;box-shadow:0 3px 12px rgba(15,23,42,.035);
+    background:var(--bm-card);border:1px solid var(--bm-card-bd);border-radius:14px;
+    padding:10px 12px;box-shadow:var(--bm-card-shadow);
     min-width:0;
 }
 .bzm-card-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px}
-.bzm-card-title{font-size:12.5px;font-weight:700;color:#1E293B;display:flex;align-items:center;gap:6px}
+.bzm-card-title{font-size:12.5px;font-weight:700;color:var(--bm-ink-strong);display:flex;align-items:center;gap:6px}
 
 .bzm-seg{
-    display:flex;background:#F1F3FA;border-radius:10px;padding:3px;gap:3px;
+    display:flex;background:var(--bm-seg-bg);border-radius:10px;padding:3px;gap:3px;
 }
 .bzm-seg-btn{
-    flex:1;border:none;background:transparent;color:#64748B;
+    flex:1;border:none;background:transparent;color:var(--bm-ink3);
     border-radius:8px;padding:4px 6px;font-size:11px;font-weight:600;
     cursor:pointer;transition:all .15s ease;font-family:inherit;white-space:nowrap;
 }
-.bzm-seg-btn:hover{color:#1E293B}
-.bzm-seg-btn.active{background:#5B5FEF;color:#FFFFFF;box-shadow:0 2px 6px rgba(91,95,239,.28)}
-.bzm-seg-btn.active-dark{background:#18181B;color:#FFFFFF;box-shadow:0 2px 6px rgba(24,24,27,.22)}
+.bzm-seg-btn:hover{color:var(--bm-ink-strong)}
+.bzm-seg-btn.active{background:var(--bm-accent);color:#FFFFFF;box-shadow:0 2px 6px rgba(91,95,239,.28)}
+.bzm-seg-btn.active-dark{background:var(--bm-btn-dark);color:#FFFFFF;box-shadow:0 2px 6px rgba(24,24,27,.22)}
 
 .bzm-textarea{
-    width:100%;height:74px;resize:none;border:1px solid #E2E6F2;border-radius:10px;
-    padding:8px 9px;font-size:12px;line-height:1.45;color:#18181B;
-    background:#FAFBFD;outline:none;font-family:inherit;user-select:text;
+    width:100%;height:74px;resize:none;border:1px solid var(--bm-line-soft);border-radius:10px;
+    padding:8px 9px;font-size:12px;line-height:1.45;color:var(--bm-ink);
+    background:var(--bm-surf);outline:none;font-family:inherit;user-select:text;
     margin-top:8px;transition:border-color .15s ease;
 }
-.bzm-textarea:focus{border-color:#5B5FEF;background:#FFFFFF}
+.bzm-textarea:focus{border-color:var(--bm-accent);background:var(--bm-card)}
 
-.bzm-hint{font-size:10.5px;color:#64748B;margin-top:4px}
+.bzm-hint{font-size:10.5px;color:var(--bm-ink3);margin-top:4px}
 .bzm-row{display:flex;align-items:center;gap:6px;margin-top:8px}
-.bzm-label{font-size:11px;font-weight:600;color:#475569;white-space:nowrap;min-width:44px}
+.bzm-label{font-size:11px;font-weight:600;color:var(--bm-ink2);white-space:nowrap;min-width:44px}
 .bzm-chips{display:flex;flex-wrap:wrap;gap:4px;flex:1}
 .bzm-chip{
-    border:1px solid #E2E6F2;background:#F8F9FD;color:#475569;
+    border:1px solid var(--bm-line-soft);background:var(--bm-surf2);color:var(--bm-ink2);
     border-radius:8px;padding:3px 7px;font-size:11px;font-weight:600;
     cursor:pointer;font-family:inherit;transition:all .12s ease;white-space:nowrap;
 }
-.bzm-chip:hover{border-color:#6366F1;color:#4F46E5}
-.bzm-chip.active{background:#EEF2FF;border-color:#6366F1;color:#4338CA}
+.bzm-chip:hover{border-color:var(--bm-accent2);color:var(--bm-accent-hi)}
+.bzm-chip.active{background:var(--bm-accent-soft);border-color:var(--bm-accent2);color:var(--bm-accent-ink)}
 
 .bzm-slider-wrap{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
 .bzm-range{
-    flex:1;min-width:60px;height:5px;accent-color:#5B5FEF;cursor:pointer;margin:0;
+    flex:1;min-width:60px;height:5px;accent-color:var(--bm-accent);cursor:pointer;margin:0;
 }
 .bzm-num{
-    width:56px;border:1px solid #DCE1EF;border-radius:7px;padding:3px 6px;
-    font-size:11.5px;font-weight:600;color:#18181B;background:#FAFBFD;
+    width:56px;border:1px solid var(--bm-line);border-radius:7px;padding:3px 6px;
+    font-size:11.5px;font-weight:600;color:var(--bm-ink);background:var(--bm-surf);
     text-align:center;outline:none;font-family:'Consolas','Segoe UI',monospace;user-select:text;
 }
-.bzm-num:focus{border-color:#5B5FEF;background:#FFFFFF}
+.bzm-num:focus{border-color:var(--bm-accent);background:var(--bm-card)}
 .bzm-text{
-    flex:1;min-width:0;border:1px solid #DCE1EF;border-radius:8px;padding:4px 8px;
-    font-size:11.5px;color:#18181B;background:#FAFBFD;outline:none;
+    flex:1;min-width:0;border:1px solid var(--bm-line);border-radius:8px;padding:4px 8px;
+    font-size:11.5px;color:var(--bm-ink);background:var(--bm-surf);outline:none;
     font-family:inherit;user-select:text;
 }
-.bzm-text:focus{border-color:#5B5FEF;background:#FFFFFF}
+.bzm-text:focus{border-color:var(--bm-accent);background:var(--bm-card)}
 .bzm-select{
-    flex:1;min-width:0;border:1px solid #DCE1EF;border-radius:8px;padding:4px 6px;
-    font-size:11.5px;color:#18181B;background:#FAFBFD;outline:none;
+    flex:1;min-width:0;border:1px solid var(--bm-line);border-radius:8px;padding:4px 6px;
+    font-size:11.5px;color:var(--bm-ink);background:var(--bm-surf);outline:none;
     font-family:inherit;cursor:pointer;text-overflow:ellipsis;
 }
-.bzm-select:focus{border-color:#5B5FEF;background:#FFFFFF}
+.bzm-select:focus{border-color:var(--bm-accent);background:var(--bm-card)}
 
 /* 10 格分段胶囊条（参考图核心特征） */
 .bzm-gpu-line{display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin-bottom:6px}
-.bzm-gpu-name{font-size:12.5px;font-weight:700;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bzm-gpu-sub{font-size:10.5px;color:#64748B;font-family:'Consolas',monospace;white-space:nowrap}
+.bzm-gpu-name{font-size:12.5px;font-weight:700;color:var(--bm-ink-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bzm-gpu-sub{font-size:10.5px;color:var(--bm-ink3);font-family:'Consolas',monospace;white-space:nowrap}
 .bzm-meter-row{display:grid;grid-template-columns:54px 1fr 78px;align-items:center;gap:6px;margin-top:5px}
-.bzm-meter-lbl{font-size:11px;color:#64748B;font-weight:600}
+.bzm-meter-lbl{font-size:11px;color:var(--bm-ink3);font-weight:600}
 .bzm-pills{display:grid;grid-template-columns:repeat(10,1fr);gap:3px}
-.bzm-pseg{height:7px;border-radius:999px;background:#E8ECF5;transition:background .2s ease}
+.bzm-pseg{height:7px;border-radius:999px;background:var(--bm-seg-off);transition:background .2s ease}
 .bzm-pseg.on-vram{background:#6366F1}
 .bzm-pseg.on-ram{background:#22C55E}
 .bzm-pseg.on-attn{background:#38BDF8}
 .bzm-pseg.on-disk{background:#FB923C}
-.bzm-meter-val{font-size:10.5px;font-weight:700;color:#334155;text-align:right;font-family:'Consolas',monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bzm-meter-val{font-size:10.5px;font-weight:700;color:var(--bm-ink2);text-align:right;font-family:'Consolas',monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* 模型健康选择列表 */
 .bzm-kv{display:grid;grid-template-columns:64px 1fr;align-items:center;gap:6px;margin-top:5px}
-.bzm-k{font-size:11px;color:#64748B;font-weight:600}
+.bzm-k{font-size:11px;color:var(--bm-ink3);font-weight:600}
 .bzm-ext-row{display:flex;gap:5px;margin-bottom:6px}
 
 /* 实时监控与画面预览卡（40层 + Shifted Euler + Live Preview） */
 .bzm-mon-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
-.bzm-mon-meta{font-size:11px;color:#64748B;font-family:'Consolas',monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bzm-layers-hd{display:flex;justify-content:space-between;font-size:10px;color:#64748B;margin-bottom:4px}
+.bzm-mon-meta{font-size:11px;color:var(--bm-ink3);font-family:'Consolas',monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bzm-layers-hd{display:flex;justify-content:space-between;font-size:10px;color:var(--bm-ink3);margin-bottom:4px}
 .bzm-layers{display:grid;grid-template-columns:repeat(40,1fr);gap:2px;height:14px;margin-bottom:8px}
-.bzm-lslot{border-radius:2px;background:#E2E8F0;transition:background .12s ease}
+.bzm-lslot{border-radius:2px;background:var(--bm-lslot);transition:background .12s ease}
 .bzm-lslot.dense-done{background:#6366F1}
 .bzm-lslot.moe-done{background:#10B981}
-.bzm-lslot.cur{background:#18181B;box-shadow:0 0 0 1px #6366F1}
+.bzm-lslot.cur{background:var(--bm-lslot-cur);box-shadow:0 0 0 1px #6366F1}
 
 .bzm-mon-body{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:stretch}
 .bzm-mon-body.no-film{grid-template-columns:1fr}
 .bzm-chart-box{
-    background:#FAFBFD;border:1px solid #E6E9F4;border-radius:10px;padding:7px 9px;
+    background:var(--bm-surf);border:1px solid var(--bm-card-bd);border-radius:10px;padding:7px 9px;
     display:flex;flex-direction:column;justify-content:space-between;
 }
-.bzm-chart-hd{display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#64748B;margin-bottom:4px}
+.bzm-chart-hd{display:flex;justify-content:space-between;align-items:center;font-size:10px;color:var(--bm-ink3);margin-bottom:4px}
 .bzm-chart-svg{width:100%;height:68px;display:block}
-.bzm-chart-ft{display:flex;justify-content:space-between;font-size:10px;color:#64748B;font-family:'Consolas',monospace;margin-top:3px}
+.bzm-chart-ft{display:flex;justify-content:space-between;font-size:10px;color:var(--bm-ink3);font-family:'Consolas',monospace;margin-top:3px}
 
 .bzm-film-box{
-    position:relative;background:#0F172A;border:1px solid #CBD5E1;border-radius:10px;
+    position:relative;background:#0F172A;border:1px solid var(--bm-film-bd);border-radius:10px;
     overflow:hidden;min-height:110px;max-height:190px;display:flex;align-items:center;justify-content:center;
 }
 .bzm-film-box img{width:100%;height:100%;object-fit:contain;display:block}
@@ -249,28 +439,125 @@ const DEFAULT_CFG = {
     padding:2px 7px;border-radius:999px;font-size:10px;font-weight:600;backdrop-filter:blur(4px);
 }
 
-/* 高级参数折叠抽屉 */
+/* 高级参数 · 三阶渐进式工作台（A+B+C 融合） */
 .bzm-adv{
-    margin-top:10px;background:#FFFFFF;border:1px solid #E6E9F4;border-radius:14px;
-    padding:10px 12px;
+    margin-top:10px;background:var(--bm-card);border:1px solid var(--bm-card-bd);border-radius:14px;
+    padding:10px 12px;box-shadow:var(--bm-card-shadow);
 }
-.bzm-adv-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.bzm-scene-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.bzm-scene-card{
+    display:flex;flex-direction:column;align-items:flex-start;gap:2px;
+    padding:8px 10px;border-radius:11px;border:1px solid var(--bm-line-soft);
+    background:var(--bm-surf);color:var(--bm-ink);cursor:pointer;text-align:left;
+    font-family:inherit;transition:all .15s ease;
+}
+.bzm-scene-card:hover{border-color:var(--bm-accent2);background:var(--bm-btn-hover-bg)}
+.bzm-scene-card.active{
+    border-color:var(--bm-accent);background:var(--bm-accent-soft);
+    box-shadow:0 0 0 1px var(--bm-accent-bd);
+}
+.bzm-scene-title{font-size:11.5px;font-weight:700;color:var(--bm-ink-strong)}
+.bzm-scene-card.active .bzm-scene-title{color:var(--bm-accent-ink)}
+.bzm-scene-desc{font-size:10px;color:var(--bm-ink3);line-height:1.3}
+
+.bzm-refiner-box{
+    background:var(--bm-surf);border:1px solid var(--bm-line-soft);border-radius:11px;
+    padding:8px 10px;margin-bottom:8px;
+}
+.bzm-refiner-box.on{border-color:var(--bm-accent-bd);background:var(--bm-accent-soft)}
+.bzm-refiner-hd{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.bzm-refiner-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px;padding-top:8px;border-top:1px dashed var(--bm-line-soft)}
+
+.bzm-quick-row{display:grid;grid-template-columns:1.25fr 0.75fr 1fr;gap:8px;align-items:end;margin-bottom:8px}
+.bzm-managed-bar{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    padding:6px 9px;border-radius:9px;background:var(--bm-surf2);
+    border:1px solid var(--bm-line-soft);font-size:10.5px;color:var(--bm-ink3);
+}
+.bzm-managed-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.bzm-exp-toggle{
+    width:100%;margin-top:8px;padding:6px 10px;border-radius:9px;
+    border:1px dashed var(--bm-line);background:transparent;color:var(--bm-ink3);
+    font-size:11px;font-weight:600;cursor:pointer;font-family:inherit;
+    display:flex;align-items:center;justify-content:space-between;transition:all .15s ease;
+}
+.bzm-exp-toggle:hover{border-color:var(--bm-accent2);color:var(--bm-accent-hi);background:var(--bm-btn-hover-bg)}
+.bzm-exp-wrap{
+    margin-top:8px;padding-top:8px;border-top:1px solid var(--bm-line-soft);
+}
+.bzm-exp-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.bzm-tabs{display:flex;background:var(--bm-seg-bg);border-radius:9px;padding:3px;gap:3px;flex:1}
+.bzm-tab{
+    flex:1;border:none;background:transparent;color:var(--bm-ink3);
+    border-radius:7px;padding:4px 8px;font-size:11px;font-weight:600;
+    cursor:pointer;font-family:inherit;transition:all .14s ease;white-space:nowrap;
+}
+.bzm-tab:hover{color:var(--bm-ink-strong)}
+.bzm-tab.active{background:var(--bm-accent);color:#FFFFFF;box-shadow:0 2px 6px rgba(91,95,239,.26)}
+
+.bzm-adv-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
 .bzm-field{display:flex;flex-direction:column;gap:3px;min-width:0}
-.bzm-field label{font-size:10.5px;color:#64748B;font-weight:600}
-.bzm-checks{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;padding-top:8px;border-top:1px dashed #E2E6F2}
-.bzm-chk{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:#334155;cursor:pointer}
-.bzm-chk input{accent-color:#5B5FEF;cursor:pointer;margin:0}
+.bzm-field label{font-size:10.5px;color:var(--bm-ink3);font-weight:600}
+.bzm-checks{display:flex;flex-wrap:wrap;gap:12px;margin-top:4px}
+.bzm-chk{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--bm-ink2);cursor:pointer}
+.bzm-chk input{accent-color:var(--bm-accent);cursor:pointer;margin:0}
 
 /* 媒体架 / 文案台内嵌槽位快速绑定条（接入时自动显现，未接时隐藏） */
 .bzm-rack-bar{
-    margin-bottom:10px;background:#FFFFFF;border:1px solid #C7D2FE;border-radius:13px;
+    margin-bottom:10px;background:var(--bm-card);border:1px solid var(--bm-accent-bd);border-radius:13px;
     padding:8px 11px;box-shadow:0 2px 8px rgba(99,102,241,.07);
 }
 .bzm-rack-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 .bzm-rack-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .bzm-rack-item{display:flex;align-items:center;gap:5px;min-width:0}
-.bzm-rack-lbl{font-size:10.5px;font-weight:700;color:#475569;white-space:nowrap}
-.bzm-textarea.ext-linked{opacity:.55;background:#F1F5F9}
+.bzm-rack-lbl{font-size:10.5px;font-weight:700;color:var(--bm-ink2);white-space:nowrap}
+.bzm-textarea.ext-linked{opacity:.55;background:var(--bm-ext-bg)}
+
+/* 画布比例 + 分辨率预设弹出下拉菜单（白瓷 / 暗室双主题） */
+.bzm-dd{position:relative;display:inline-flex;align-items:center}
+.bzm-dd-btn{
+    display:inline-flex;align-items:center;justify-content:space-between;gap:5px;
+    border:1px solid var(--bm-line);background:var(--bm-surf);color:var(--bm-ink);
+    border-radius:8px;padding:3px 8px;height:26px;font-size:11.5px;font-weight:600;
+    cursor:pointer;font-family:'Consolas','Segoe UI','Microsoft YaHei UI',sans-serif;
+    white-space:nowrap;transition:all .14s ease;
+}
+.bzm-dd-btn:hover,.bzm-dd.open .bzm-dd-btn{
+    border-color:var(--bm-accent2);background:var(--bm-card);color:var(--bm-ink-strong);
+}
+.bzm-dd-caret{font-size:9px;opacity:.7;margin-left:1px}
+.bzm-dd-menu{
+    display:none;position:absolute;top:calc(100% + 5px);left:0;z-index:9999;
+    min-width:196px;max-height:276px;overflow-y:auto;padding:5px;
+    border-radius:12px;border:1px solid var(--bm-line);background:var(--bm-card);
+    box-shadow:0 12px 28px rgba(15,23,42,.22);
+    flex-direction:column;gap:3px;
+}
+.bzm-root[data-theme="dark"] .bzm-dd-menu{
+    background:#191D29;border-color:#2E364D;box-shadow:0 14px 32px rgba(0,0,0,.55);
+}
+.bzm-dd.open .bzm-dd-menu{display:flex}
+.bzm-dd-item{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    width:100%;padding:6px 10px;border-radius:8px;
+    border:1px solid var(--bm-line-soft);background:var(--bm-surf);
+    color:var(--bm-ink);font-size:11.5px;font-weight:600;
+    cursor:pointer;text-align:left;white-space:nowrap;
+    font-family:'Consolas','Segoe UI','Microsoft YaHei UI',sans-serif;
+    transition:all .12s ease;
+}
+.bzm-dd-item:hover{border-color:var(--bm-accent2);background:var(--bm-btn-hover-bg);color:var(--bm-ink-strong)}
+.bzm-dd-item.active{
+    border-color:var(--bm-accent);background:var(--bm-accent-soft);color:var(--bm-accent-ink);
+    box-shadow:inset 0 0 0 1px var(--bm-accent-bd);
+}
+.bzm-root[data-theme="dark"] .bzm-dd-item.active{
+    border-color:#38BDF8;background:rgba(56,189,248,.14);color:#7DD3FC;
+    box-shadow:inset 0 0 0 1px rgba(56,189,248,.35);
+}
+.bzm-dd-tag{font-size:10px;font-weight:500;color:var(--bm-ink3);font-family:'Microsoft YaHei UI',sans-serif}
+.bzm-dd-item.active .bzm-dd-tag{color:inherit;opacity:.85}
 `;
     document.head.appendChild(style);
 })();
@@ -336,6 +623,7 @@ function restoreState(node, info) {
         }
     }
     const merged = { ...DEFAULT_CFG, ...(restored || {}) };
+    merged.seconds = Math.max(0, Math.min(30, Math.round(Number(merged.seconds ?? 5) || 0)));
     if (node._bzCfg && typeof node._bzCfg === "object") {
         for (const k of Object.keys(node._bzCfg)) delete node._bzCfg[k];
         Object.assign(node._bzCfg, merged);
@@ -454,14 +742,14 @@ function renderScheduleSvg(svg, steps, currentStep, videoShift, audioShift) {
         const active = i === cur && cur > 0;
         const rV = active ? 3.8 : 2.5;
         const rA = active ? 3.5 : 2.2;
-        dots += `<circle cx="${ptsV[i][0].toFixed(1)}" cy="${ptsV[i][1].toFixed(1)}" r="${rV}" fill="${done || active ? "#10B981" : "#CBD5E1"}" />`;
-        dots += `<circle cx="${ptsA[i][0].toFixed(1)}" cy="${ptsA[i][1].toFixed(1)}" r="${rA}" fill="${done || active ? "#FB923C" : "#E2E8F0"}" />`;
+        dots += `<circle cx="${ptsV[i][0].toFixed(1)}" cy="${ptsV[i][1].toFixed(1)}" r="${rV}" fill="${done || active ? "#10B981" : "var(--bm-chart-dot-v)"}" />`;
+        dots += `<circle cx="${ptsA[i][0].toFixed(1)}" cy="${ptsA[i][1].toFixed(1)}" r="${rA}" fill="${done || active ? "#FB923C" : "var(--bm-chart-dot-a)"}" />`;
     }
 
     svg.innerHTML = `
-        <line x1="${padX}" y1="${padY}" x2="${W - padX}" y2="${padY}" stroke="#EDF0F7" stroke-width="1"/>
-        <line x1="${padX}" y1="${H / 2}" x2="${W - padX}" y2="${H / 2}" stroke="#EDF0F7" stroke-width="1"/>
-        <line x1="${padX}" y1="${H - padY}" x2="${W - padX}" y2="${H - padY}" stroke="#E2E8F0" stroke-width="1"/>
+        <line x1="${padX}" y1="${padY}" x2="${W - padX}" y2="${padY}" stroke="var(--bm-chart-grid)" stroke-width="1"/>
+        <line x1="${padX}" y1="${H / 2}" x2="${W - padX}" y2="${H / 2}" stroke="var(--bm-chart-grid)" stroke-width="1"/>
+        <line x1="${padX}" y1="${H - padY}" x2="${W - padX}" y2="${H - padY}" stroke="var(--bm-chart-grid-b)" stroke-width="1"/>
         <path d="${toPath(ptsV)}" fill="none" stroke="#10B981" stroke-width="1.8" stroke-linecap="round"/>
         <path d="${toPath(ptsA)}" fill="none" stroke="#FB923C" stroke-width="1.6" stroke-dasharray="3,2" stroke-linecap="round"/>
         ${dots}
@@ -537,6 +825,7 @@ function buildStudioUI(node) {
             <span class="bzm-pill bzm-pill-lime" data-ref="statusPill"><span class="bzm-pill-dot"></span><span data-ref="statusText">智能探测中…</span></span>
             <button type="button" class="bzm-btn" data-ref="refreshBtn" title="重新检测显存、内存与模型仓">刷新硬件</button>
             <button type="button" class="bzm-btn" data-ref="freeBtn" title="释放 ComfyUI 占用显存">释放显存</button>
+            <button type="button" class="bzm-btn" data-ref="themeBtn" title="切换浅色白瓷 / 星夜暗室外观">☾ 暗室</button>
         </div>
     `;
     root.appendChild(header);
@@ -588,23 +877,31 @@ function buildStudioUI(node) {
         <textarea class="bzm-textarea" data-ref="promptInput" placeholder="输入画面与声音描述（支持中英文）…"></textarea>
 
         <div class="bzm-row">
-            <span class="bzm-label">画幅</span>
-            <div class="bzm-chips" data-ref="aspectChips"></div>
-        </div>
-        <div class="bzm-row">
-            <span class="bzm-label">分辨率</span>
-            <input type="number" class="bzm-num" data-ref="widthNum" step="16" min="64" max="2048">
-            <span style="color:#94A3B8;font-weight:700">×</span>
-            <input type="number" class="bzm-num" data-ref="heightNum" step="16" min="64" max="2048">
-            <span class="bzm-label" style="min-width:auto;margin-left:6px">种子</span>
-            <input type="number" class="bzm-num" style="width:78px" data-ref="seedNum" step="1" min="-1" title="-1 表示每次随机种子">
+            <span class="bzm-label">画布</span>
+            <div class="bzm-dd" data-ref="aspectDd">
+                <button type="button" class="bzm-dd-btn" data-ref="aspectBtn" title="切换画幅比例">
+                    <span data-ref="aspectLbl">16:9</span>
+                    <span class="bzm-dd-caret">▾</span>
+                </button>
+                <div class="bzm-dd-menu" style="min-width:148px" data-ref="aspectMenu"></div>
+            </div>
+            <div class="bzm-dd" data-ref="resDd">
+                <button type="button" class="bzm-dd-btn" data-ref="resBtn" title="选择该比例下的分辨率预设">
+                    <span data-ref="resLbl">640 × 352</span>
+                    <span class="bzm-dd-caret">▾</span>
+                </button>
+                <div class="bzm-dd-menu" data-ref="resMenu"></div>
+            </div>
+            <input type="number" class="bzm-num" style="width:54px" data-ref="widthNum" step="16" min="64" max="2048" title="宽度（自动按 16 倍数对齐）">
+            <span style="color:var(--bm-ink3);font-weight:700">×</span>
+            <input type="number" class="bzm-num" style="width:54px" data-ref="heightNum" step="16" min="64" max="2048" title="高度（自动按 16 倍数对齐）">
         </div>
 
         <div class="bzm-row">
             <span class="bzm-label">时长(秒)</span>
             <div class="bzm-slider-wrap">
-                <input type="range" class="bzm-range" data-ref="secSlider" min="0" max="30" step="0.5">
-                <input type="number" class="bzm-num" style="width:52px" data-ref="secNum" min="0" max="30" step="0.1">
+                <input type="range" class="bzm-range" data-ref="secSlider" min="0" max="30" step="1">
+                <input type="number" class="bzm-num" style="width:52px" data-ref="secNum" min="0" max="30" step="1">
             </div>
             <div class="bzm-chips" style="flex:0 0 auto" data-ref="secPresets">
                 <button type="button" class="bzm-chip" data-sec="0">单帧</button>
@@ -617,11 +914,12 @@ function buildStudioUI(node) {
         <div class="bzm-row">
             <span class="bzm-label">帧率</span>
             <div class="bzm-chips" style="flex:0 0 auto" data-ref="fpsPresets">
-                <button type="button" class="bzm-chip" data-fps="12.5">12.5 fps</button>
-                <button type="button" class="bzm-chip" data-fps="25">25.0 fps</button>
+                <button type="button" class="bzm-chip" data-fps="12.5">12.5</button>
+                <button type="button" class="bzm-chip" data-fps="25">25</button>
             </div>
-            <input type="number" class="bzm-num" style="width:60px" data-ref="fpsNum" min="1" max="60" step="0.5" title="支持手动自定义帧率（模型原生最佳为 12.5 / 25）">
-            <span style="font-size:10.5px;color:#64748B">手动</span>
+            <input type="number" class="bzm-num" style="width:52px" data-ref="fpsNum" min="1" max="60" step="0.5" title="支持手动自定义帧率（模型原生最佳为 12.5 / 25）">
+            <span class="bzm-label" style="min-width:auto;margin-left:auto">种子</span>
+            <input type="number" class="bzm-num" style="width:74px" data-ref="seedNum" step="1" min="-1" title="-1 表示每次随机种子">
         </div>
 
         <div class="bzm-row">
@@ -632,7 +930,7 @@ function buildStudioUI(node) {
                 <button type="button" class="bzm-chip" data-sp="hq16">精绘 16步</button>
             </div>
             <input type="number" class="bzm-num" style="width:48px" data-ref="stepsNum" min="1" max="32" step="1" title="自定义采样步数">
-            <span style="font-size:10.5px;color:#64748B">步</span>
+            <span style="font-size:10.5px;color:var(--bm-ink3)">步</span>
         </div>
 
         <div class="bzm-row" style="margin-top:9px">
@@ -676,7 +974,7 @@ function buildStudioUI(node) {
             <span class="bzm-pill bzm-pill-lime" data-ref="modelHealth">检测中</span>
         </div>
         <div class="bzm-ext-row">
-            <input type="text" class="bzm-text" data-ref="extraDirInput" placeholder="外部模型目录（如 D:\\Models\\magi2，留空用默认）">
+            <input type="text" class="bzm-text" data-ref="extraDirInput" placeholder="外部模型目录（如 E:\\Models\\magi2，支持任意盘符，留空用默认）">
             <button type="button" class="bzm-btn bzm-btn-dark" data-ref="scanDirBtn">扫描</button>
         </div>
         <div class="bzm-kv"><span class="bzm-k">视频主模型</span><select class="bzm-select" data-ref="modelSel"></select></div>
@@ -712,7 +1010,7 @@ function buildStudioUI(node) {
         <div class="bzm-mon-body no-film" data-ref="monBody">
             <div class="bzm-chart-box">
                 <div class="bzm-chart-hd">
-                    <span style="font-weight:700;color:#334155">SHIFTED EULER 调度曲线</span>
+                    <span style="font-weight:700;color:var(--bm-ink2)">SHIFTED EULER 调度曲线</span>
                     <span>
                         <span style="color:#10B981;font-weight:700" data-ref="vShiftLbl">● 视频 s=7.0</span>
                         &nbsp;
@@ -733,53 +1031,132 @@ function buildStudioUI(node) {
     `;
     root.appendChild(monCard);
 
-    // ── 4. 可折叠高级参数抽屉（保留原版全部参数自定义能力）──────────
+    // ── 4. 可折叠高级参数抽屉（A+B+C 融合：场景卡 + 常用精调 + 专家标签页）──
     const advCard = document.createElement("div");
     advCard.className = "bzm-adv";
     advCard.style.display = "none";
     advCard.innerHTML = `
         <div class="bzm-card-hd">
-            <div class="bzm-card-title">原始全量高级参数（默认由千卡引擎自动接管）</div>
-            <label class="bzm-chk"><input type="checkbox" data-ref="manualHwChk"><span>启用手动覆写硬件缓存</span></label>
+            <div class="bzm-card-title">场景预设与精修控制</div>
+            <span class="bzm-pill bzm-pill-indigo" data-ref="sceneTag">智能托管</span>
         </div>
-        <div class="bzm-adv-grid">
-            <div class="bzm-field"><label>注意力后端</label><select class="bzm-select" data-ref="attnSel"></select></div>
-            <div class="bzm-field"><label>采样器 (Sampler)</label><select class="bzm-select" data-ref="samplerSel"></select></div>
-            <div class="bzm-field"><label>调度器 (Scheduler)</label><select class="bzm-select" data-ref="schedSel"></select></div>
 
-            <div class="bzm-field"><label>步间速度模式 (speed_mode)</label>
-                <select class="bzm-select" data-ref="speedModeSel">
-                    <option value="Exact">Exact (6步LoRA必选)</option>
-                    <option value="Balanced (1.5x)">Balanced (1.5x)</option>
-                    <option value="Fast (1.5x)">Fast (1.5x)</option>
-                    <option value="Turbo (1.9x)">Turbo (1.9x)</option>
+        <div class="bzm-scene-grid" data-ref="sceneCards">
+            <button type="button" class="bzm-scene-card" data-scene="fast_preview">
+                <span class="bzm-scene-title">⚡ 极速出片</span>
+                <span class="bzm-scene-desc">6步 + 两段渐进加速 · 最快看构图与动态</span>
+            </button>
+            <button type="button" class="bzm-scene-card" data-scene="hd_refiner">
+                <span class="bzm-scene-title">🎬 高清成片 (推荐)</span>
+                <span class="bzm-scene-desc">6步 + 1步精修放大 · 12.5→25fps 约2.1x高清</span>
+            </button>
+            <button type="button" class="bzm-scene-card" data-scene="native_hq">
+                <span class="bzm-scene-title">💎 原生精绘</span>
+                <span class="bzm-scene-desc">16步无 LoRA · 关闭渐进加速 · 纯底模原味</span>
+            </button>
+        </div>
+
+        <div class="bzm-refiner-box" data-ref="refinerBox">
+            <div class="bzm-refiner-hd">
+                <label class="bzm-chk" style="font-weight:700;color:var(--bm-accent-ink)">
+                    <input type="checkbox" data-ref="refinerEnableChk">
+                    <span>✨ 开启 1步高清放大精修（12.5fps → ~2x 高清 & 25fps）</span>
+                </label>
+                <span style="font-size:10.5px;color:var(--bm-ink3)" data-ref="refinerHint">需本地已下载 Refiner 模型</span>
+            </div>
+            <div class="bzm-refiner-grid" data-ref="refinerFields" style="display:none">
+                <div class="bzm-field"><label>精修模型 (INT8 / BF16)</label><select class="bzm-select" data-ref="refinerModelSel"></select></div>
+                <div class="bzm-field"><label>1步精修 LoRA</label><select class="bzm-select" data-ref="refinerLoraSel"></select></div>
+                <div class="bzm-field"><label>精修放大倍数</label>
+                    <select class="bzm-select" data-ref="refinerSizeSel">
+                        <option value="Trained size (about 2.1x)">训练推荐 (约 2.1x)</option>
+                        <option value="Exactly 2x">严格 2 倍 (2.0x)</option>
+                    </select>
+                </div>
+                <div class="bzm-field"><label>精修重绘强度 (1~600，默认 220)</label><input type="number" class="bzm-num" style="width:100%" data-ref="refinerNoiseNum" step="10" min="1" max="600" title="越小越贴近原画面，默认 220"></div>
+            </div>
+        </div>
+
+        <div class="bzm-quick-row">
+            <div class="bzm-field"><label>低分起手加速 (Grow)</label>
+                <select class="bzm-select" data-ref="growSel">
+                    <option value="Off">关闭 (原尺寸直出)</option>
+                    <option value="2 sizes">两段渐进 (前1/3步半尺寸)</option>
+                    <option value="3 sizes">三段渐进 (半→75%→全尺寸)</option>
                 </select>
             </div>
             <div class="bzm-field"><label>LoRA 强度</label><input type="number" class="bzm-num" style="width:100%" data-ref="loraStrNum" step="0.05" min="-2" max="2"></div>
-            <div class="bzm-field"><label>LoRA 跳过层 (skip_layers)</label><input type="text" class="bzm-text" data-ref="skipLayersInput" placeholder="auto"></div>
-
-            <div class="bzm-field"><label>显存缓存 (GB，需勾选覆写)</label><input type="number" class="bzm-num" style="width:100%" data-ref="vramCacheNum" step="0.5" min="0" max="80"></div>
-            <div class="bzm-field"><label>内存缓存 (GB，需勾选覆写)</label><input type="number" class="bzm-num" style="width:100%" data-ref="ramCacheNum" step="1" min="0" max="256"></div>
-            <div class="bzm-field"><label>专家批次 (experts_per_batch)</label><input type="number" class="bzm-num" style="width:100%" data-ref="epbNum" step="8" min="8" max="256"></div>
-
-            <div class="bzm-field"><label>Token 分块 (token_chunk)</label><input type="number" class="bzm-num" style="width:100%" data-ref="chunkNum" step="256" min="256" max="8192"></div>
-            <div class="bzm-field"><label>VAE 解码分块 (-1自动 / 0关闭)</label><input type="number" class="bzm-num" style="width:100%" data-ref="tileNum" step="64" min="-1" max="1024"></div>
-            <div class="bzm-field"><label>原生底部伪彩预览 (已禁用)</label><input type="number" class="bzm-num" style="width:100%;opacity:.55" data-ref="prevStepNum" value="0" disabled title="面板已内置清晰实时预览，底层潜空间伪彩图已关闭"></div>
-
-            <div class="bzm-field"><label>Video Shift</label><input type="number" class="bzm-num" style="width:100%" data-ref="vShiftNum" step="0.5" min="0.5" max="20"></div>
-            <div class="bzm-field"><label>Audio Shift</label><input type="number" class="bzm-num" style="width:100%" data-ref="aShiftNum" step="0.5" min="0.5" max="20"></div>
-            <div class="bzm-field"><label>Top-K 专家数 / Batch</label>
-                <div style="display:flex;gap:4px">
-                    <input type="number" class="bzm-num" style="flex:1" data-ref="topkNum" min="1" max="16" title="top_k">
-                    <input type="number" class="bzm-num" style="flex:1" data-ref="batchNum" min="1" max="16" title="batch_size">
-                </div>
+            <div class="bzm-field" style="justify-content:flex-end;padding-bottom:4px">
+                <label class="bzm-chk"><input type="checkbox" data-ref="resumeChk"><span>🛡️ 保存断点恢复存档</span></label>
             </div>
         </div>
-        <div class="bzm-checks">
-            <label class="bzm-chk"><input type="checkbox" data-ref="directIoChk"><span>Direct I/O 硬盘直读</span></label>
-            <label class="bzm-chk"><input type="checkbox" data-ref="prefetchChk"><span>异步预取 (prefetch)</span></label>
-            <label class="bzm-chk"><input type="checkbox" data-ref="fastMmChk"><span>快速分组矩阵 (Triton)</span></label>
-            <label class="bzm-chk"><input type="checkbox" data-ref="resumeChk"><span>保存断点恢复存档</span></label>
+
+        <div class="bzm-managed-bar">
+            <span class="bzm-managed-text" data-ref="hwManagedBar">🛡️ 千卡引擎托管中：自动注意力 · Direct I/O · 异步预取 · Triton</span>
+        </div>
+
+        <button type="button" class="bzm-exp-toggle" data-ref="expToggleBtn">
+            <span data-ref="expToggleTxt">🔒 展开专家底层调试（99% 场景无需改动）</span>
+            <span data-ref="expToggleArrow">▾</span>
+        </button>
+
+        <div class="bzm-exp-wrap" data-ref="expWrap" style="display:none">
+            <div class="bzm-exp-hd">
+                <div class="bzm-tabs" data-ref="expTabs">
+                    <button type="button" class="bzm-tab active" data-tab="hw">🧠 硬件与缓存</button>
+                    <button type="button" class="bzm-tab" data-tab="sample">🎛️ 采样与架构</button>
+                    <button type="button" class="bzm-tab" data-tab="io">🔧 I/O 与兼容</button>
+                </div>
+                <button type="button" class="bzm-btn" data-ref="resetExpBtn" title="将专家底层参数一键还原为千卡安全默认">↺ 恢复默认</button>
+            </div>
+
+            <div data-ref="expPaneHw">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+                    <label class="bzm-chk" style="font-weight:600"><input type="checkbox" data-ref="manualHwChk"><span>启用手动覆写硬件缓存（勾选后下方数值生效）</span></label>
+                </div>
+                <div class="bzm-adv-grid">
+                    <div class="bzm-field"><label>注意力后端</label><select class="bzm-select" data-ref="attnSel"></select></div>
+                    <div class="bzm-field"><label>显存缓存 (GB)</label><input type="number" class="bzm-num" style="width:100%" data-ref="vramCacheNum" step="0.5" min="0" max="80"></div>
+                    <div class="bzm-field"><label>内存缓存 (GB)</label><input type="number" class="bzm-num" style="width:100%" data-ref="ramCacheNum" step="1" min="0" max="256"></div>
+                    <div class="bzm-field"><label>专家批次 (experts_per_batch)</label><input type="number" class="bzm-num" style="width:100%" data-ref="epbNum" step="8" min="8" max="256"></div>
+                    <div class="bzm-field"><label>Token 分块 (token_chunk)</label><input type="number" class="bzm-num" style="width:100%" data-ref="chunkNum" step="256" min="256" max="8192"></div>
+                    <div class="bzm-field"><label>VAE 解码分块 (-1自动 / 0关)</label><input type="number" class="bzm-num" style="width:100%" data-ref="tileNum" step="64" min="-1" max="1024"></div>
+                </div>
+            </div>
+
+            <div data-ref="expPaneSample" style="display:none">
+                <div class="bzm-adv-grid">
+                    <div class="bzm-field"><label>采样器 (Sampler)</label><select class="bzm-select" data-ref="samplerSel"></select></div>
+                    <div class="bzm-field"><label>调度器 (Scheduler)</label><select class="bzm-select" data-ref="schedSel"></select></div>
+                    <div class="bzm-field"><label>步间速度模式 (speed_mode)</label>
+                        <select class="bzm-select" data-ref="speedModeSel">
+                            <option value="Exact">Exact (6步LoRA必选)</option>
+                            <option value="Balanced (1.5x)">Balanced (1.5x)</option>
+                            <option value="Fast (1.5x)">Fast (1.5x)</option>
+                            <option value="Turbo (1.9x)">Turbo (1.9x)</option>
+                        </select>
+                    </div>
+                    <div class="bzm-field"><label>LoRA 跳过层 (skip_layers)</label><input type="text" class="bzm-text" data-ref="skipLayersInput" placeholder="auto"></div>
+                    <div class="bzm-field"><label>Video Shift</label><input type="number" class="bzm-num" style="width:100%" data-ref="vShiftNum" step="0.5" min="0.5" max="20"></div>
+                    <div class="bzm-field"><label>Audio Shift</label><input type="number" class="bzm-num" style="width:100%" data-ref="aShiftNum" step="0.5" min="0.5" max="20"></div>
+                    <div class="bzm-field"><label>Top-K 专家数 / Batch</label>
+                        <div style="display:flex;gap:4px">
+                            <input type="number" class="bzm-num" style="flex:1" data-ref="topkNum" min="1" max="16" title="top_k">
+                            <input type="number" class="bzm-num" style="flex:1" data-ref="batchNum" min="1" max="16" title="batch_size">
+                        </div>
+                    </div>
+                    <div class="bzm-field"><label>Spark 保留比例 (%)</label><input type="number" class="bzm-num" style="width:100%" data-ref="sparkKeepNum" step="5" min="5" max="95" title="注意力选 Spark 时生效，默认 30%"></div>
+                </div>
+            </div>
+
+            <div data-ref="expPaneIo" style="display:none">
+                <div class="bzm-checks">
+                    <label class="bzm-chk"><input type="checkbox" data-ref="directIoChk"><span>Direct I/O 硬盘直读</span></label>
+                    <label class="bzm-chk"><input type="checkbox" data-ref="prefetchChk"><span>异步预取 (prefetch)</span></label>
+                    <label class="bzm-chk"><input type="checkbox" data-ref="fastMmChk"><span>快速分组矩阵 (Triton)</span></label>
+                </div>
+                <div class="bzm-hint" style="margin-top:6px">提示：以上三项默认全开以发挥最高读取与算力性能；仅在旧系统、NAS 网络盘读取异常或 Triton 报错时关闭对应项。</div>
+            </div>
         </div>
     `;
     root.appendChild(advCard);
@@ -806,23 +1183,90 @@ function buildStudioUI(node) {
         layerSlots.push(slot);
     }
 
-    // 构建画幅预设胶囊
-    ASPECT_PRESETS.forEach((ap) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "bzm-chip";
-        b.dataset.aspect = ap.key;
-        b.textContent = ap.label;
-        b.onclick = () => {
-            cfg.aspect = ap.key;
-            cfg.width = ap.w;
-            cfg.height = ap.h;
-            syncUIFromCfg();
-            saveState(node);
-            scheduleProbe();
-        };
-        refs.aspectChips.appendChild(b);
-    });
+    // 构建画布比例 & 分辨率预设下拉菜单
+    function closeCanvasMenus() {
+        refs.aspectDd.classList.remove("open");
+        refs.resDd.classList.remove("open");
+    }
+
+    function renderAspectMenu() {
+        const curKey = resolveCanvasAspect(cfg);
+        refs.aspectMenu.innerHTML = "";
+        CANVAS_ASPECT_KEYS.forEach((key) => {
+            const info = CANVAS_PRESETS[key];
+            const item = document.createElement("button");
+            item.type = "button";
+            item.className = "bzm-dd-item" + (key === curKey ? " active" : "");
+            item.innerHTML = `<span>${info.label}</span><span class="bzm-dd-tag">${info.desc}</span>`;
+            item.onclick = (e) => {
+                e.stopPropagation();
+                cfg.aspect = key;
+                const defSize = info.sizes[info.defaultIdx] || info.sizes[0];
+                cfg.width = defSize.w;
+                cfg.height = defSize.h;
+                closeCanvasMenus();
+                syncUIFromCfg();
+                saveState(node);
+                scheduleProbe();
+            };
+            refs.aspectMenu.appendChild(item);
+        });
+    }
+
+    function renderResMenu() {
+        const curKey = resolveCanvasAspect(cfg);
+        const info = CANVAS_PRESETS[curKey] || CANVAS_PRESETS["16:9"];
+        refs.resMenu.innerHTML = "";
+        info.sizes.forEach((sz) => {
+            const isAct = Number(cfg.width) === sz.w && Number(cfg.height) === sz.h;
+            const item = document.createElement("button");
+            item.type = "button";
+            item.className = "bzm-dd-item" + (isAct ? " active" : "");
+            item.innerHTML = `<span>${sz.w} × ${sz.h}</span>${sz.tag ? `<span class="bzm-dd-tag">${sz.tag}</span>` : ""}`;
+            item.onclick = (e) => {
+                e.stopPropagation();
+                cfg.aspect = curKey;
+                cfg.width = sz.w;
+                cfg.height = sz.h;
+                closeCanvasMenus();
+                syncUIFromCfg();
+                saveState(node);
+                scheduleProbe();
+            };
+            refs.resMenu.appendChild(item);
+        });
+    }
+
+    refs.aspectBtn.onclick = (e) => {
+        e.stopPropagation();
+        const wasOpen = refs.aspectDd.classList.contains("open");
+        closeCanvasMenus();
+        if (!wasOpen) {
+            renderAspectMenu();
+            refs.aspectDd.classList.add("open");
+        }
+    };
+
+    refs.resBtn.onclick = (e) => {
+        e.stopPropagation();
+        const wasOpen = refs.resDd.classList.contains("open");
+        closeCanvasMenus();
+        if (!wasOpen) {
+            renderResMenu();
+            refs.resDd.classList.add("open");
+        }
+    };
+
+    const onDocPointerDown = (e) => {
+        if (!refs.aspectDd.contains(e.target) && !refs.resDd.contains(e.target)) {
+            closeCanvasMenus();
+        }
+    };
+    const onDocKeyDown = (e) => {
+        if (e.key === "Escape") closeCanvasMenus();
+    };
+    document.addEventListener("pointerdown", onDocPointerDown);
+    document.addEventListener("keydown", onDocKeyDown);
 
     function updateLayers(layerNum, running) {
         const n = Math.max(0, Math.min(40, Number(layerNum) || 0));
@@ -857,15 +1301,16 @@ function buildStudioUI(node) {
         refs.heightNum.value = cfg.height;
         refs.seedNum.value = cfg.seed;
 
-        refs.aspectChips.querySelectorAll("button").forEach((b) => {
-            b.classList.toggle("active", b.dataset.aspect === cfg.aspect);
-        });
+        const activeAspect = resolveCanvasAspect(cfg);
+        refs.aspectLbl.textContent = activeAspect;
+        refs.resLbl.textContent = `${cfg.width} × ${cfg.height}`;
 
-        // 时长滑块 + 预设
-        refs.secSlider.value = cfg.seconds;
-        refs.secNum.value = cfg.seconds;
+        // 时长滑块 + 预设（整数秒）
+        const secInt = Math.max(0, Math.min(30, Math.round(Number(cfg.seconds) || 0)));
+        refs.secSlider.value = secInt;
+        refs.secNum.value = secInt;
         refs.secPresets.querySelectorAll("button").forEach((b) => {
-            b.classList.toggle("active", Math.abs(Number(b.dataset.sec) - Number(cfg.seconds)) < 0.01);
+            b.classList.toggle("active", Number(b.dataset.sec) === secInt);
         });
 
         // 帧率预设 + 手动
@@ -887,7 +1332,7 @@ function buildStudioUI(node) {
 
         refs.extraDirInput.value = cfg.extra_dir || "";
 
-        // 高级区
+        // 高级区（三阶渐进式工作台）
         refs.manualHwChk.checked = Boolean(cfg.manual_hw);
         refs.speedModeSel.value = cfg.speed_mode || "Exact";
         refs.loraStrNum.value = cfg.lora_strength;
@@ -897,23 +1342,78 @@ function buildStudioUI(node) {
         refs.epbNum.value = cfg.experts_per_batch;
         refs.chunkNum.value = cfg.token_chunk;
         refs.tileNum.value = cfg.tile_size;
-        refs.prevStepNum.value = 0;
         refs.vShiftNum.value = cfg.video_shift;
         refs.aShiftNum.value = cfg.audio_shift;
         refs.topkNum.value = cfg.top_k;
         refs.batchNum.value = cfg.batch_size;
+        refs.sparkKeepNum.value = cfg.spark_keep_percent ?? 30;
+        refs.growSel.value = cfg.grow || "Off";
+        refs.refinerNoiseNum.value = cfg.refiner_noise ?? 220;
+        const refOn = Boolean(cfg.refiner_enable);
+        refs.refinerEnableChk.checked = refOn;
+        refs.refinerBox.classList.toggle("on", refOn);
+        refs.refinerFields.style.display = refOn ? "grid" : "none";
+        refs.refinerSizeSel.value = cfg.refiner_size || "Trained size (about 2.1x)";
         refs.directIoChk.checked = Boolean(cfg.direct_io);
         refs.prefetchChk.checked = Boolean(cfg.prefetch);
         refs.fastMmChk.checked = Boolean(cfg.fast_grouped_mm);
         refs.resumeChk.checked = Boolean(cfg.save_resume_checkpoint);
 
+        // 反显匹配的场景预设卡
+        let activeScene = "";
+        if (refOn && Number(cfg.steps) <= 8 && (cfg.grow || "Off") === "Off") {
+            activeScene = "hd_refiner";
+        } else if (!refOn && Number(cfg.steps) <= 8 && (cfg.grow || "Off") !== "Off") {
+            activeScene = "fast_preview";
+        } else if (!refOn && Number(cfg.steps) >= 14 && (cfg.lora === "none" || !cfg.lora)) {
+            activeScene = "native_hq";
+        }
+        refs.sceneCards.querySelectorAll("button").forEach((b) => {
+            b.classList.toggle("active", b.dataset.scene === activeScene);
+        });
+        refs.sceneTag.textContent = activeScene === "hd_refiner"
+            ? "高清成片"
+            : activeScene === "fast_preview"
+                ? "极速出片"
+                : activeScene === "native_hq"
+                    ? "原生精绘"
+                    : "自定义精调";
+
+        // 千卡引擎托管摘要条
+        const attnTxt = cfg.attention_backend === "Auto"
+            ? (node._bzLastAttn || "自动注意力")
+            : cfg.attention_backend;
+        const ioFlags = [];
+        if (cfg.direct_io) ioFlags.push("Direct I/O");
+        if (cfg.prefetch) ioFlags.push("异步预取");
+        if (cfg.fast_grouped_mm) ioFlags.push("Triton");
+        const ioTxt = ioFlags.length ? ioFlags.join(" · ") : "兼容模式";
+        refs.hwManagedBar.textContent = cfg.manual_hw
+            ? `⚙️ 已启用手动覆写 · ${attnTxt} · 显存${Number(cfg.vram_cache_gb || 0).toFixed(1)}G / 内存${Number(cfg.ram_cache_gb || 0).toFixed(1)}G · ${ioTxt}`
+            : `🛡️ 千卡引擎托管中 · ${attnTxt} · ${ioTxt} · 动态显存 ${Number(cfg.vram_cache_gb || 0).toFixed(1)}G`;
+
         // 规格摘要 + 曲线
-        const secTxt = Number(cfg.seconds) <= 0 ? "单帧" : `${Number(cfg.seconds).toFixed(1)}s`;
+        const secTxt = secInt <= 0 ? "单帧" : `${secInt}s`;
         refs.specSummary.textContent = `${cfg.width}×${cfg.height} · ${secTxt} · ${cfg.fps}fps`;
         refs.vShiftLbl.textContent = `● 视频 s=${Number(cfg.video_shift).toFixed(1)}`;
         refs.aShiftLbl.textContent = `● 音频 s=${Number(cfg.audio_shift).toFixed(1)}`;
         renderScheduleSvg(refs.curveSvg, cfg.steps, node._bzCurStep || 0, cfg.video_shift, cfg.audio_shift);
     }
+
+    // ── 白瓷 / 星夜暗室 双主题一键切换 ──────────────────────────
+    function applyTheme(mode) {
+        const dark = mode === "dark";
+        root.dataset.theme = dark ? "dark" : "light";
+        refs.themeBtn.textContent = dark ? "☀ 白瓷" : "☾ 暗室";
+        refs.themeBtn.setAttribute("aria-pressed", String(dark));
+    }
+    refs.themeBtn.onclick = () => {
+        const next = root.dataset.theme === "dark" ? "light" : "dark";
+        node.properties = node.properties || {};
+        node.properties[THEME_KEY] = next;
+        applyTheme(next);
+    };
+    applyTheme(node.properties?.[THEME_KEY] === "dark" ? "dark" : "light");
 
     // ── 绑定控件事件 ──────────────────────────────────────────
     refs.modeSeg.querySelectorAll("button").forEach((b) => {
@@ -932,7 +1432,7 @@ function buildStudioUI(node) {
     const onDimChange = () => {
         cfg.width = Math.max(64, Math.min(2048, Math.round((Number(refs.widthNum.value) || 640) / 16) * 16));
         cfg.height = Math.max(64, Math.min(2048, Math.round((Number(refs.heightNum.value) || 352) / 16) * 16));
-        cfg.aspect = "custom";
+        cfg.aspect = resolveCanvasAspect({ width: cfg.width, height: cfg.height });
         syncUIFromCfg();
         saveState(node);
         scheduleProbe();
@@ -942,7 +1442,9 @@ function buildStudioUI(node) {
         const h = Number(refs.heightNum.value);
         if (isFinite(w) && w >= 64 && w <= 2048) cfg.width = Math.round(w / 16) * 16;
         if (isFinite(h) && h >= 64 && h <= 2048) cfg.height = Math.round(h / 16) * 16;
-        cfg.aspect = "custom";
+        cfg.aspect = resolveCanvasAspect({ width: cfg.width, height: cfg.height });
+        refs.aspectLbl.textContent = cfg.aspect;
+        refs.resLbl.textContent = `${cfg.width} × ${cfg.height}`;
         saveState(node);
     };
     refs.widthNum.oninput = onDimInput;
@@ -967,16 +1469,16 @@ function buildStudioUI(node) {
     const onSecChange = (val, syncInput = true) => {
         const raw = Number(val);
         if (!isFinite(raw)) return;
-        const v = Math.max(0, Math.min(30, Math.round(raw * 10) / 10));
+        const v = Math.max(0, Math.min(30, Math.round(raw)));
         cfg.seconds = v;
         if (syncInput) {
             syncUIFromCfg();
         } else {
             refs.secSlider.value = v;
             refs.secPresets.querySelectorAll("button").forEach((b) => {
-                b.classList.toggle("active", Math.abs(Number(b.dataset.sec) - v) < 0.01);
+                b.classList.toggle("active", Number(b.dataset.sec) === v);
             });
-            const secTxt = v <= 0 ? "单帧" : `${v.toFixed(1)}s`;
+            const secTxt = v <= 0 ? "单帧" : `${v}s`;
             refs.specSummary.textContent = `${cfg.width}×${cfg.height} · ${secTxt} · ${cfg.fps}fps`;
         }
         saveState(node);
@@ -1081,27 +1583,125 @@ function buildStudioUI(node) {
     bindSelect(refs.samplerSel, "sampler_name");
     bindSelect(refs.schedSel, "scheduler");
     bindSelect(refs.speedModeSel, "speed_mode");
+    bindSelect(refs.growSel, "grow");
+    bindSelect(refs.refinerModelSel, "refiner_model");
+    bindSelect(refs.refinerLoraSel, "refiner_lora");
+    bindSelect(refs.refinerSizeSel, "refiner_size");
+
+    const cleanDirInput = (v) => String(v || "").trim().replace(/^["']+|["']+$/g, "").trim();
 
     refs.scanDirBtn.onclick = () => {
-        cfg.extra_dir = refs.extraDirInput.value.trim();
+        cfg.extra_dir = cleanDirInput(refs.extraDirInput.value);
+        refs.extraDirInput.value = cfg.extra_dir;
         saveState(node);
-        runProbe();
+        runProbe(true);
     };
     refs.extraDirInput.oninput = () => {
-        cfg.extra_dir = refs.extraDirInput.value.trim();
+        cfg.extra_dir = cleanDirInput(refs.extraDirInput.value);
         saveState(node);
     };
     refs.extraDirInput.onchange = () => {
-        cfg.extra_dir = refs.extraDirInput.value.trim();
+        cfg.extra_dir = cleanDirInput(refs.extraDirInput.value);
+        refs.extraDirInput.value = cfg.extra_dir;
         saveState(node);
     };
 
-    // 高级区展开与字段绑定
+    // 高级区展开、场景卡、专家标签页与字段绑定
     refs.advToggleBtn.onclick = () => {
         node._bzAdvOpen = !node._bzAdvOpen;
         advCard.style.display = node._bzAdvOpen ? "block" : "none";
         refs.advToggleBtn.textContent = node._bzAdvOpen ? "收起高级 ▴" : "高级参数 ▾";
         syncNodeSize(node);
+    };
+
+    // 一键场景卡（方案 B）
+    refs.sceneCards.querySelectorAll("button").forEach((b) => {
+        b.onclick = () => {
+            const sc = b.dataset.scene;
+            if (sc === "fast_preview") {
+                cfg.speed_preset = "fast6";
+                cfg.steps = 6;
+                cfg.speed_mode = "Exact";
+                cfg.grow = "2 sizes";
+                cfg.refiner_enable = false;
+                if ((!cfg.lora || cfg.lora === "none") && node._bzDefaultLora && node._bzDefaultLora !== "none") {
+                    cfg.lora = node._bzDefaultLora;
+                    refs.loraSel.value = cfg.lora;
+                }
+            } else if (sc === "hd_refiner") {
+                cfg.speed_preset = "fast6";
+                cfg.steps = 6;
+                cfg.speed_mode = "Exact";
+                cfg.grow = "Off";
+                cfg.refiner_enable = true;
+                cfg.fps = 12.5;
+                cfg.fps_mode = "12.5";
+                if ((!cfg.lora || cfg.lora === "none") && node._bzDefaultLora && node._bzDefaultLora !== "none") {
+                    cfg.lora = node._bzDefaultLora;
+                    refs.loraSel.value = cfg.lora;
+                }
+            } else if (sc === "native_hq") {
+                cfg.speed_preset = "hq16";
+                cfg.steps = 16;
+                cfg.speed_mode = "Balanced (1.5x)";
+                cfg.grow = "Off";
+                cfg.refiner_enable = false;
+                cfg.lora = "none";
+                refs.loraSel.value = "none";
+            }
+            syncUIFromCfg();
+            saveState(node);
+            scheduleProbe();
+            syncNodeSize(node);
+        };
+    });
+
+    // 专家底层调试折叠锁 + 3 标签页（方案 A + C）
+    const expPanes = {
+        hw: refs.expPaneHw,
+        sample: refs.expPaneSample,
+        io: refs.expPaneIo,
+    };
+    function setExpertTab(tabKey) {
+        node._bzExpTab = tabKey;
+        refs.expTabs.querySelectorAll("button").forEach((btn) => {
+            btn.classList.toggle("active", btn.dataset.tab === tabKey);
+        });
+        for (const [k, pane] of Object.entries(expPanes)) {
+            pane.style.display = k === tabKey ? "block" : "none";
+        }
+        syncNodeSize(node);
+    }
+    refs.expTabs.querySelectorAll("button").forEach((btn) => {
+        btn.onclick = () => setExpertTab(btn.dataset.tab);
+    });
+    refs.expToggleBtn.onclick = () => {
+        node._bzExpOpen = !node._bzExpOpen;
+        refs.expWrap.style.display = node._bzExpOpen ? "block" : "none";
+        refs.expToggleTxt.textContent = node._bzExpOpen
+            ? "🔓 收起专家底层调试"
+            : "🔒 展开专家底层调试（99% 场景无需改动）";
+        refs.expToggleArrow.textContent = node._bzExpOpen ? "▴" : "▾";
+        syncNodeSize(node);
+    };
+    refs.resetExpBtn.onclick = () => {
+        cfg.manual_hw = false;
+        cfg.attention_backend = "Auto";
+        cfg.sampler_name = "euler";
+        cfg.scheduler = "magi2_shifted";
+        cfg.speed_mode = cfg.steps <= 10 ? "Exact" : "Balanced (1.5x)";
+        cfg.skip_layers = "auto";
+        cfg.video_shift = 7.0;
+        cfg.audio_shift = 3.0;
+        cfg.top_k = 8;
+        cfg.batch_size = 1;
+        cfg.spark_keep_percent = 30.0;
+        cfg.direct_io = true;
+        cfg.prefetch = true;
+        cfg.fast_grouped_mm = true;
+        syncUIFromCfg();
+        saveState(node);
+        runProbe();
     };
 
     const bindNum = (el, key, parser) => {
@@ -1120,11 +1720,12 @@ function buildStudioUI(node) {
     bindNum(refs.epbNum, "experts_per_batch", (x) => parseInt(x, 10));
     bindNum(refs.chunkNum, "token_chunk", (x) => parseInt(x, 10));
     bindNum(refs.tileNum, "tile_size", (x) => parseInt(x, 10));
-    bindNum(refs.prevStepNum, "preview_step", (x) => parseInt(x, 10));
     bindNum(refs.vShiftNum, "video_shift", parseFloat);
     bindNum(refs.aShiftNum, "audio_shift", parseFloat);
     bindNum(refs.topkNum, "top_k", (x) => parseInt(x, 10));
     bindNum(refs.batchNum, "batch_size", (x) => parseInt(x, 10));
+    bindNum(refs.sparkKeepNum, "spark_keep_percent", parseFloat);
+    bindNum(refs.refinerNoiseNum, "refiner_noise", (x) => parseInt(x, 10));
 
     refs.skipLayersInput.onchange = () => {
         cfg.skip_layers = refs.skipLayersInput.value.trim() || "auto";
@@ -1134,6 +1735,7 @@ function buildStudioUI(node) {
     const bindChk = (el, key) => {
         el.onchange = () => {
             cfg[key] = Boolean(el.checked);
+            syncUIFromCfg();
             saveState(node);
         };
     };
@@ -1142,6 +1744,17 @@ function buildStudioUI(node) {
     bindChk(refs.prefetchChk, "prefetch");
     bindChk(refs.fastMmChk, "fast_grouped_mm");
     bindChk(refs.resumeChk, "save_resume_checkpoint");
+    refs.refinerEnableChk.onchange = () => {
+        cfg.refiner_enable = Boolean(refs.refinerEnableChk.checked);
+        if (cfg.refiner_enable && Math.abs(Number(cfg.fps) - 12.5) > 0.01) {
+            cfg.fps = 12.5;
+            cfg.fps_mode = "12.5";
+            scheduleProbe();
+        }
+        syncUIFromCfg();
+        saveState(node);
+        syncNodeSize(node);
+    };
 
     // ── 内嵌媒体架 / 文案台槽位绑定条联动 ───────────────────────
     function refreshRackBar() {
@@ -1186,11 +1799,15 @@ function buildStudioUI(node) {
         probeTimer = setTimeout(runProbe, 260);
     }
 
-    async function runProbe() {
+    async function runProbe(forcePreferExt = false) {
         try {
             refs.statusText.textContent = "探测硬件中…";
+            const cleanedDir = cleanDirInput(cfg.extra_dir || "");
+            if (cleanedDir !== (cfg.extra_dir || "")) {
+                cfg.extra_dir = cleanedDir;
+            }
             const params = new URLSearchParams({
-                extra_dir: cfg.extra_dir || "",
+                extra_dir: cleanedDir,
                 strategy: cfg.strategy || "balanced",
                 width: String(cfg.width || 640),
                 height: String(cfg.height || 352),
@@ -1222,6 +1839,7 @@ function buildStudioUI(node) {
 
             const attnList = hw.attention?.available || ["Default"];
             const effAttn = cfg.attention_backend === "Auto" ? (plan.attention_backend || "Default") : cfg.attention_backend;
+            node._bzLastAttn = effAttn;
             const attnScore = effAttn === "SageAttention" ? 0.9 : effAttn === "Sol Sparse" ? 0.85 : effAttn === "Flash H8" ? 0.8 : 0.5;
             mAttn.update(attnScore, effAttn);
 
@@ -1244,10 +1862,38 @@ function buildStudioUI(node) {
                 cfg.fast_grouped_mm = plan.fast_grouped_mm;
             }
 
-            // 填充模型下拉清单
+            // 填充模型下拉清单（若旧工作流残留的 model/lora 不在扫描列表中，或用户刚点了「扫描」且外部目录有效，则自动切到新扫描出的有效项）
             node._bzDefaultLora = models.defaults?.lora || "none";
-            if (!cfg.model && models.defaults?.model) cfg.model = models.defaults.model;
-            if (cfg.lora === "auto") cfg.lora = node._bzDefaultLora;
+            const modelVals = new Set((models.models || []).map((x) => x.value));
+            const loraVals = new Set((models.loras || []).map((x) => x.value));
+            const extHasModel = Boolean(models.extra_dir_valid && models.ext_fallbacks?.model);
+            const extHasLora = Boolean(models.extra_dir_valid && models.ext_fallbacks?.lora);
+            let modelChanged = false;
+
+            if ((!cfg.model || !modelVals.has(cfg.model) || (forcePreferExt && extHasModel)) && models.defaults?.model) {
+                cfg.model = models.defaults.model;
+                modelChanged = true;
+            }
+            if (cfg.lora === "auto" || (cfg.lora && cfg.lora !== "none" && !loraVals.has(cfg.lora)) || (forcePreferExt && extHasLora)) {
+                cfg.lora = node._bzDefaultLora;
+                modelChanged = true;
+            }
+            const resetIfInvalid = (key, opts) => {
+                const cur = cfg[key];
+                if (!cur || cur === "auto") return;
+                const set = new Set((opts || []).map((x) => x.value));
+                if (!set.has(cur) || (forcePreferExt && models.extra_dir_valid)) {
+                    cfg[key] = "auto";
+                    modelChanged = true;
+                }
+            };
+            resetIfInvalid("text_encoder", models.text_encoders);
+            resetIfInvalid("video_decoder", models.video_decoders);
+            resetIfInvalid("audio_decoder", models.audio_decoders);
+            resetIfInvalid("i2v_vae", models.i2v_vaes);
+            resetIfInvalid("refiner_model", models.refiners);
+            resetIfInvalid("refiner_lora", models.refiner_loras);
+            if (modelChanged) saveState(node);
 
             fillSelectOptions(refs.modelSel, models.models, cfg.model);
             fillSelectOptions(refs.loraSel, models.loras, cfg.lora);
@@ -1255,6 +1901,8 @@ function buildStudioUI(node) {
             fillSelectOptions(refs.vdecSel, models.video_decoders, cfg.video_decoder);
             fillSelectOptions(refs.adecSel, models.audio_decoders, cfg.audio_decoder);
             fillSelectOptions(refs.ivaeSel, models.i2v_vaes, cfg.i2v_vae);
+            fillSelectOptions(refs.refinerModelSel, models.refiners || [{ label: "自动识别 (INT8 / BF16)", value: "auto" }], cfg.refiner_model || "auto");
+            fillSelectOptions(refs.refinerLoraSel, models.refiner_loras || [{ label: "自动识别 (1步精修 LoRA)", value: "auto" }], cfg.refiner_lora || "auto");
 
             const attnOpts = [{ label: `自动 (${plan.attention_backend || "Default"})`, value: "Auto" }].concat(
                 attnList.map((a) => ({ label: a, value: a }))
@@ -1387,6 +2035,8 @@ function buildStudioUI(node) {
             node._bzRo.disconnect();
             node._bzRo = null;
         }
+        document.removeEventListener("pointerdown", onDocPointerDown);
+        document.removeEventListener("keydown", onDocKeyDown);
         api.removeEventListener("magi2-live-monitor", onMonitor);
         api.removeEventListener("execution_interrupted", onInterrupt);
         api.removeEventListener("execution_error", onInterrupt);
@@ -1401,7 +2051,7 @@ function buildStudioUI(node) {
     host.className = "bzm-host";
     host.appendChild(root);
 
-    return { host, root, syncUIFromCfg, runProbe, refreshRackBar };
+    return { host, root, syncUIFromCfg, runProbe, refreshRackBar, applyTheme };
 }
 
 function setupStudioNode(node) {
@@ -1465,7 +2115,12 @@ app.registerExtension({
                 this.properties = this.properties || {};
                 this.properties._bz_w = info.properties._bz_w;
             }
+            if (info?.properties?.[THEME_KEY]) {
+                this.properties = this.properties || {};
+                this.properties[THEME_KEY] = info.properties[THEME_KEY];
+            }
             if (this._bzUI) {
+                this._bzUI.applyTheme(this.properties?.[THEME_KEY] === "dark" ? "dark" : "light");
                 this._bzUI.syncUIFromCfg();
                 this._bzUI.runProbe();
                 setTimeout(() => this._bzUI.refreshRackBar(), 60);

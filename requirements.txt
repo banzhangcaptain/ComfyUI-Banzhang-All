@@ -68,6 +68,9 @@ gguf>=0.13.0
 
 # ==================== MAGI-2 全能音视频引擎依赖 ====================
 # TurboVAE 视频解码器依赖 diffusers；最新 ComfyUI 已内置 comfy-kitchen 与 transformers>=5.17
+# 首次运行 MAGI-2 节点时会自动按需补装缺失的轻量通用依赖（设 BANZHANG_NO_AUTO_PIP=1 可关闭）；
+# 若选用 EntroPack 量化模型，运行时会自动匹配当前 CUDA 12/13 与 PyTorch/NumPy 版本安全安装
+# dahuffman + cupy-cuda* + entropack(--no-deps)，绝不改动 PyTorch 或破坏 NumPy 兼容性。
 diffusers>=0.30.0
 
 # ==================== 开发工具依赖 ====================

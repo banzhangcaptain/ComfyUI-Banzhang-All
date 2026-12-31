@@ -133,6 +133,11 @@ def import_official_magi2():
                 advisor_mod = importlib.import_module(engine_pkg_name + ".backend.advisor")
             except Exception:
                 advisor_mod = None
+            refiner_mod = None
+            try:
+                refiner_mod = importlib.import_module(engine_pkg_name + ".backend.refiner")
+            except Exception:
+                refiner_mod = None
             _MAGI2_MOD_CACHE.update({
                 "loaded": True,
                 "pkg_name": engine_pkg_name,
@@ -142,6 +147,7 @@ def import_official_magi2():
                 "pipeline": pipeline_mod,
                 "nodes": nodes_mod,
                 "advisor": advisor_mod,
+                "refiner": refiner_mod,
             })
             return _MAGI2_MOD_CACHE
         except Exception:
@@ -220,6 +226,11 @@ def import_official_magi2():
         advisor_mod = _load_sub("backend.advisor")
     except Exception:
         advisor_mod = None
+    refiner_mod = None
+    try:
+        refiner_mod = _load_sub("backend.refiner")
+    except Exception:
+        refiner_mod = None
 
     _MAGI2_MOD_CACHE.update({
         "loaded": True,
@@ -230,6 +241,7 @@ def import_official_magi2():
         "pipeline": pipeline_mod,
         "nodes": nodes_mod,
         "advisor": advisor_mod,
+        "refiner": refiner_mod,
     })
     return _MAGI2_MOD_CACHE
 
@@ -317,12 +329,13 @@ def _query_ram():
 
 def _detect_attention_backends():
     """检测本机实际可用的 MAGI-2 注意力加速后端（严格与 _magi2_engine/backend/attention.py 对齐）。"""
-    avail = ["Default"]
+    avail = ["Default", "Similar"]
     has_sage = False
     has_flash = False
     has_triton = False
     has_sol_sparse = False
     has_spark = False
+    has_entropack = False
 
     try:
         import sageattention  # noqa: F401
@@ -354,6 +367,13 @@ def _detect_attention_backends():
     except Exception:
         pass
 
+    try:
+        import cupy  # noqa: F401
+        import entropack  # noqa: F401
+        has_entropack = True
+    except Exception:
+        pass
+
     return {
         "available": avail,
         "sage": has_sage,
@@ -361,7 +381,217 @@ def _detect_attention_backends():
         "sol_sparse": has_sol_sparse,
         "flash": has_flash,
         "spark": has_spark,
+        "similar": True,
+        "entropack": has_entropack,
     }
+
+
+def _auto_pip_disabled():
+    val = str(os.environ.get("BANZHANG_NO_AUTO_PIP", "")).strip().lower()
+    return val in ("1", "true", "yes", "on")
+
+
+def _plugin_wheels_args():
+    """若插件根目录存在 wheels/ 文件夹，则附加 --find-links 支持离线/断网自动安装。"""
+    wheels_dir = Path(__file__).resolve().parent.parent / "wheels"
+    if wheels_dir.is_dir():
+        return ["--find-links", str(wheels_dir)]
+    return []
+
+
+def _parse_ver_tuple(ver_str, n=2):
+    parts = []
+    for seg in str(ver_str or "0").split(".")[:n]:
+        digits = "".join(ch for ch in seg if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    while len(parts) < n:
+        parts.append(0)
+    return tuple(parts[:n])
+
+
+def _current_numpy_pin():
+    """锁住用户当前 numpy 版本，防止 pip 安装子依赖时把 numpy 1.x 偷升到 2.x 导致 cv2/numba 报错。"""
+    try:
+        import numpy as _np
+        ver = str(getattr(_np, "__version__", "")).strip()
+        if ver:
+            return "numpy=={}".format(ver), _parse_ver_tuple(ver, 2)
+    except Exception:
+        pass
+    return None, (0, 0)
+
+
+def ensure_magi2_base_deps():
+    """按需自动补装 MAGI-2 的轻量通用纯 Python 依赖（diffusers / imageio-ffmpeg），绝不改动 PyTorch / NumPy。"""
+    if _auto_pip_disabled():
+        return
+    missing = []
+    try:
+        import diffusers  # noqa: F401
+    except Exception:
+        missing.append("diffusers>=0.30.0")
+    try:
+        import imageio_ffmpeg  # noqa: F401
+    except Exception:
+        missing.append("imageio-ffmpeg>=0.4.0")
+    if not missing:
+        return
+
+    print("📦 [班长·MAGI-2] 首次运行检测到缺少基础通用依赖 {}，正在安全自动安装（不改动 PyTorch/NumPy）...".format(", ".join(missing)), flush=True)
+    np_pin, _ = _current_numpy_pin()
+    cmd = [sys.executable, "-m", "pip", "install"] + _plugin_wheels_args() + missing
+    if np_pin:
+        cmd.append(np_pin)
+    try:
+        subprocess.run(cmd, check=True, timeout=600)
+        importlib.invalidate_caches()
+        print("✅ [班长·MAGI-2] 基础依赖自动安装完成。", flush=True)
+    except Exception as exc:
+        print("⚠️ [班长·MAGI-2] 基础依赖自动安装未成功（{}），后续将提示手动安装命令。".format(exc), flush=True)
+
+
+def _check_cupy_cuda_match():
+    """检查当前已安装的 cupy 是否与 PyTorch CUDA 主版本匹配且 NVRTC 可用。返回 (ok, reason)。"""
+    try:
+        import cupy
+    except Exception:
+        return False, "missing"
+    cuda_ver = getattr(torch.version, "cuda", None)
+    if not cuda_ver:
+        return False, "no_cuda"
+    torch_cuda_major = _parse_ver_tuple(cuda_ver, 1)[0]
+    try:
+        rt_ver = int(cupy.cuda.runtime.runtimeGetVersion())
+        cupy_cuda_major = rt_ver // 1000
+        if cupy_cuda_major != torch_cuda_major:
+            return False, "mismatch_{}_vs_{}".format(cupy_cuda_major, torch_cuda_major)
+    except Exception as exc:
+        return False, "runtime_err:{}".format(exc)
+    # 额外探测 NVRTC 动态库是否可加载（拦截 CUDA 13 下装了 cupy-cuda12x 缺 nvrtc64_120_0.dll 的隐蔽坑）
+    try:
+        _ = cupy.cuda.nvrtc.getVersion()
+    except Exception as exc:
+        return False, "nvrtc_err:{}".format(exc)
+    return True, "ok"
+
+
+def ensure_entropack_runtime():
+    """
+    当用户选用 EntroPack 量化模型时，按需智能安装/修复 EntroPack 运行时（dahuffman + 匹配 CUDA 的 cupy + --no-deps entropack）。
+    严格原则：
+      1) 绝不改动用户的 PyTorch；
+      2) 强制锁定用户当前 numpy 版本，防止把 numpy 1.x 偷升到 2.x 破坏 cv2/numba；
+      3) CUDA 13 + PyTorch < 2.10（或 numpy 1.x）自动选用 cupy-cuda13x==13.6.0，避开 cupy 14 Stream 协议与 numpy 2 冲突；
+      4) 若环境变量 BANZHANG_NO_AUTO_PIP=1 则仅检查不安装。
+    """
+    has_ep = False
+    has_dh = False
+    try:
+        import entropack  # noqa: F401
+        has_ep = True
+    except Exception:
+        pass
+    try:
+        import dahuffman  # noqa: F401
+        has_dh = True
+    except Exception:
+        pass
+
+    cupy_was_loaded = "cupy" in sys.modules
+    cupy_ok, cupy_reason = _check_cupy_cuda_match()
+    if has_ep and has_dh and cupy_ok:
+        return
+
+    cuda_ver = getattr(torch.version, "cuda", None)
+    if not cuda_ver:
+        raise RuntimeError(
+            "EntroPack 量化模型需要 NVIDIA CUDA 版 PyTorch，当前环境未检测到 CUDA 支持。请改选 QTIP / W4A8 模型。"
+        )
+    cuda_major = _parse_ver_tuple(cuda_ver, 1)[0]
+    torch_ver_t = _parse_ver_tuple(getattr(torch, "__version__", "0.0"), 2)
+    np_pin, np_ver_t = _current_numpy_pin()
+
+    if cuda_major == 12:
+        cupy_pkg = "cupy-cuda12x<14"
+        wrong_cupy = "cupy-cuda13x"
+    elif cuda_major >= 13:
+        # PyTorch < 2.10 缺少 __cuda_stream__ 协议，且 numpy 1.x 环境不能装要求 numpy>=2 的 cupy 14.x
+        if torch_ver_t < (2, 10) or (np_ver_t[0] > 0 and np_ver_t[0] < 2):
+            cupy_pkg = "cupy-cuda13x==13.6.0"
+        else:
+            cupy_pkg = "cupy-cuda13x>=14"
+        wrong_cupy = "cupy-cuda12x"
+    else:
+        raise RuntimeError(
+            "EntroPack 运行时仅支持 CUDA 12.x / 13.x（当前 CUDA {}）。请改选 QTIP / W4A8 模型。".format(cuda_ver)
+        )
+
+    manual_tip = (
+        "手动安装命令（不改动 PyTorch）：\n"
+        "  pip install \"dahuffman>=0.4\" \"{}\" {}\n"
+        "  pip install --no-deps entropack"
+    ).format(cupy_pkg, ("\"{}\"".format(np_pin) if np_pin else ""))
+
+    if _auto_pip_disabled():
+        raise RuntimeError(
+            "当前选择了 EntroPack 模型，但环境缺少/不匹配运行时（cupy状态={}，entropack={}），且已设置 BANZHANG_NO_AUTO_PIP=1 禁用自动安装。\n{}".format(
+                cupy_reason, has_ep, manual_tip
+            )
+        )
+
+    print(
+        "📦 [班长·MAGI-2] 首次使用 EntroPack 模型，正在按本机环境（PyTorch {} / CUDA {}）自动配置安全运行时（不改动 PyTorch）...".format(
+            getattr(torch, "__version__", "?"), cuda_ver
+        ),
+        flush=True,
+    )
+    wheels_args = _plugin_wheels_args()
+
+    try:
+        # 若此前装了错配 CUDA 版本的 cupy，先卸载干净
+        if not cupy_ok and cupy_reason != "missing":
+            print("🔧 [班长·MAGI-2] 检测到已有 CuPy 与 CUDA {} 不匹配（{}），正在清理错配版本...".format(cuda_ver, cupy_reason), flush=True)
+            subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", wrong_cupy, "cupy-cuda13x" if cupy_pkg.startswith("cupy-cuda13x==") else wrong_cupy], check=False, timeout=180)
+
+        pkgs = []
+        if not has_dh:
+            pkgs.append("dahuffman>=0.4")
+        if not cupy_ok:
+            pkgs.append(cupy_pkg)
+        if pkgs:
+            if np_pin:
+                pkgs.append(np_pin)
+            subprocess.run([sys.executable, "-m", "pip", "install"] + wheels_args + pkgs, check=True, timeout=600)
+
+        if not has_ep:
+            subprocess.run([sys.executable, "-m", "pip", "install", "--no-deps"] + wheels_args + ["entropack"], check=True, timeout=300)
+
+        importlib.invalidate_caches()
+    except Exception as exc:
+        raise RuntimeError(
+            "自动安装 EntroPack 运行时失败：{}\n{}\n或者改选无需额外依赖的 QTIP / W4A8 模型。".format(exc, manual_tip)
+        )
+
+    # 如果本次修复替换了进程中已加载的旧 cupy C 扩展，必须重启一次 ComfyUI 才能彻底生效
+    if cupy_was_loaded and not cupy_ok:
+        raise RuntimeError(
+            "✅ 已自动为您安装/修复与 CUDA {} 匹配的 EntroPack 运行时（{} + entropack，未改动 PyTorch）。\n"
+            "由于旧版 CuPy 已在本次进程中加载，请重启一次 ComfyUI 即可直接流畅运行 EntroPack 模型！".format(cuda_ver, cupy_pkg)
+        )
+
+    ok_after, reason_after = _check_cupy_cuda_match()
+    try:
+        import entropack  # noqa: F401
+        import dahuffman  # noqa: F401
+    except Exception as exc:
+        raise RuntimeError(
+            "EntroPack 运行时已安装但当前进程导入失败（{}），请重启一次 ComfyUI 后再试。".format(exc)
+        )
+    if not ok_after:
+        raise RuntimeError(
+            "EntroPack 运行时已安装（{}），请重启一次 ComfyUI 以加载新的 CUDA 运行时。".format(reason_after)
+        )
+    print("✅ [班长·MAGI-2] EntroPack 安全运行时已就绪（{} + entropack）。".format(cupy_pkg), flush=True)
 
 
 def check_magi2_runtime_env():
@@ -410,8 +640,9 @@ def check_magi2_runtime_env():
 def _detect_disk_info(probe_path=None):
     """获取模型目录所在磁盘的剩余空间。"""
     target = None
-    if probe_path and os.path.exists(probe_path):
-        target = probe_path
+    cleaned = _clean_extra_dir(probe_path) if probe_path else ""
+    if cleaned and os.path.exists(cleaned):
+        target = cleaned
     else:
         target = str(Path(__file__).resolve())
     try:
@@ -642,8 +873,14 @@ def compute_adaptive_plan(
     }
 
 
+def _clean_extra_dir(extra_dir):
+    if not extra_dir:
+        return ""
+    return str(extra_dir).strip().strip('"').strip("'").strip()
+
+
 def _scan_extra_directory(extra_dir):
-    """扫描用户指定的外部目录（最多向下 3 层），分类识别 MAGI-2 全套模型。"""
+    """扫描用户指定的外部目录（最多向下 5 层），分类识别 MAGI-2 全套模型（含 EntroPack 与 Refiner）。"""
     found = {
         "models": [],
         "loras": [],
@@ -652,7 +889,10 @@ def _scan_extra_directory(extra_dir):
         "audio_decoders": [],
         "i2v_vaes": [],
         "audio_stats": [],
+        "refiners": [],
+        "refiner_loras": [],
     }
+    extra_dir = _clean_extra_dir(extra_dir)
     if not extra_dir:
         return found
     root = Path(extra_dir).expanduser()
@@ -661,7 +901,7 @@ def _scan_extra_directory(extra_dir):
 
     visited = set()
     queue = [(root, 0)]
-    max_depth = 3
+    max_depth = 5
 
     while queue:
         cur, depth = queue.pop(0)
@@ -675,8 +915,10 @@ def _scan_extra_directory(extra_dir):
 
         # 目录级识别
         if (cur / "model.safetensors.index.json").is_file():
-            # 检查是不是主模型分片目录（排除 text_encoder）
             lname = cur.name.lower()
+            if "refiner" in lname:
+                found["refiners"].append({"label": "[外部] " + cur.name, "value": str(cur)})
+                continue
             if "qwen" not in lname and "text_encoder" not in lname:
                 found["models"].append({"label": "[外部] " + cur.name, "value": str(cur)})
                 continue
@@ -713,7 +955,12 @@ def _scan_extra_directory(extra_dir):
             if low == "audio_latent_stats.safetensors":
                 found["audio_stats"].append({"label": "[外部] " + name, "value": str(entry)})
             elif low.endswith(".pyt") and "ear" in low:
-                found["audio_decoders"].append({"label": "[外部] " + name, "value": str(entry)})
+                # AudioVAE 要求传入含 pretrained_weight/ear_vae_44k.pyt 的目录；若直接扫到子文件则归位到上两级目录
+                if entry.parent.name.lower() == "pretrained_weight":
+                    ear_dir = entry.parent.parent
+                    found["audio_decoders"].append({"label": "[外部] " + ear_dir.name, "value": str(ear_dir)})
+            elif low.endswith(".pt") and ("refiner" in low or "adapter" in low or "1step" in low):
+                found["refiner_loras"].append({"label": "[外部] " + name, "value": str(entry)})
             elif low.endswith(".gguf") and ("qwen" in low or "text" in low):
                 found["text_encoders"].append({"label": "[外部] " + name, "value": str(entry)})
             elif low.endswith(".pth") and ("wan" in low or "vae" in low):
@@ -721,10 +968,15 @@ def _scan_extra_directory(extra_dir):
             elif low.endswith(".safetensors"):
                 if "qwen" in low:
                     found["text_encoders"].append({"label": "[外部] " + name, "value": str(entry)})
-                elif ("turbo" in low and "vae" in low) or "turbo_vaed" in low:
-                    found["video_decoders"].append({"label": "[外部] " + name, "value": str(entry)})
                 elif ("wan2" in low or "wan_2" in low) and "vae" in low:
                     found["i2v_vaes"].append({"label": "[外部] " + name, "value": str(entry)})
+                elif "refiner" in low:
+                    if "lora" in low or "1step" in low or "adapter" in low or "distill" in low:
+                        found["refiner_loras"].append({"label": "[外部] " + name, "value": str(entry)})
+                    else:
+                        found["refiners"].append({"label": "[外部] " + name, "value": str(entry)})
+                elif low.startswith("entropack_"):
+                    found["models"].append({"label": "[外部] " + name, "value": str(entry)})
                 elif "lora" in low or "dmd" in low or "distill" in low or "loras" in str(entry.parent).lower():
                     if "lighttae" not in low and "taew" not in low and "audio_latent_stats" not in low:
                         found["loras"].append({"label": "[外部] " + name, "value": str(entry)})
@@ -754,6 +1006,7 @@ def _dedupe_options(items):
 
 def scan_all_models(extra_dir=""):
     """合并官方 MAGI-2-ComfyUI 模型发现结果与外部自定义目录扫描结果。"""
+    extra_dir = _clean_extra_dir(extra_dir)
     result = {
         "models": [],
         "loras": [{"label": "关闭 (不使用加速 LoRA)", "value": "none"}],
@@ -762,6 +1015,8 @@ def scan_all_models(extra_dir=""):
         "audio_decoders": [{"label": "自动识别 (EAR VAE 44k)", "value": "auto"}],
         "i2v_vaes": [{"label": "自动识别 (Wan2.2 VAE)", "value": "auto"}],
         "audio_stats": [{"label": "自动识别", "value": "auto"}],
+        "refiners": [{"label": "自动识别 (INT8 / BF16)", "value": "auto"}],
+        "refiner_loras": [{"label": "自动识别 (1步精修 LoRA)", "value": "auto"}],
         "defaults": {
             "model": "",
             "lora": "none",
@@ -769,13 +1024,27 @@ def scan_all_models(extra_dir=""):
             "video_decoder": "auto",
             "audio_decoder": "auto",
             "i2v_vae": "auto",
+            "refiner": "auto",
+            "refiner_lora": "auto",
         },
         "extra_dir_valid": bool(extra_dir and os.path.isdir(os.path.expanduser(extra_dir))),
     }
 
+    ext = _scan_extra_directory(extra_dir)
+    all_keys = (
+        "models", "loras", "text_encoders", "video_decoders",
+        "audio_decoders", "i2v_vaes", "audio_stats", "refiners", "refiner_loras",
+    )
+
+    # 若用户指定了有效的外部目录，优先把外部目录扫出的模型与组件排在前面
+    if result["extra_dir_valid"]:
+        for k in all_keys:
+            result[k].extend(ext.get(k, []))
+
     try:
         mods = import_official_magi2()
         paths_mod = mods["paths"]
+        refiner_mod = mods.get("refiner")
         try:
             paths_mod.register_comfy_folders()
         except Exception:
@@ -799,40 +1068,64 @@ def scan_all_models(extra_dir=""):
         _add_discovered("video_decoder", "video_decoders")
         _add_discovered("audio_decoder", "audio_decoders")
         _add_discovered("vae", "i2v_vaes")
+
+        if refiner_mod is not None and hasattr(refiner_mod, "_found"):
+            try:
+                found_ref = refiner_mod._found(("diffusion_models", "magi2"))
+                for name in found_ref:
+                    if not refiner_mod._is_adapter(name):
+                        result["refiners"].append({"label": str(name), "value": str(name)})
+            except Exception:
+                pass
+            try:
+                found_ad = refiner_mod._found()
+                for name in found_ad:
+                    if refiner_mod._is_adapter(name):
+                        result["refiner_loras"].append({"label": str(name), "value": str(name)})
+            except Exception:
+                pass
     except Exception:
         pass
 
-    ext = _scan_extra_directory(extra_dir)
-    for k in ("models", "loras", "text_encoders", "video_decoders", "audio_decoders", "i2v_vaes", "audio_stats"):
-        result[k].extend(ext.get(k, []))
+    if not result["extra_dir_valid"]:
+        for k in all_keys:
+            result[k].extend(ext.get(k, []))
+
+    for k in all_keys:
         result[k] = _dedupe_options(result[k])
 
-    # 记录外部目录找到的首个同类组件，便于用户保持「自动识别(auto)」且默认 models/ 为空时无缝回退
+    # 记录外部目录找到的首个同类组件，便于用户保持「自动识别(auto)」时优先/无缝回退到外部目录
     result["ext_fallbacks"] = {
+        "model": ext["models"][0]["value"] if ext["models"] else "",
+        "lora": ext["loras"][0]["value"] if ext["loras"] else "",
         "text_encoder": ext["text_encoders"][0]["value"] if ext["text_encoders"] else "",
         "video_decoder": ext["video_decoders"][0]["value"] if ext["video_decoders"] else "",
         "audio_decoder": ext["audio_decoders"][0]["value"] if ext["audio_decoders"] else "",
         "vae": ext["i2v_vaes"][0]["value"] if ext["i2v_vaes"] else "",
         "audio_stats": ext["audio_stats"][0]["value"] if ext["audio_stats"] else "",
+        "refiner": ext["refiners"][0]["value"] if ext["refiners"] else "",
+        "refiner_lora": ext["refiner_loras"][0]["value"] if ext["refiner_loras"] else "",
     }
 
-    # 选出最合理的默认值（主模型优先 qtip_2bit，LoRA 优先 dmd2 v4 > v3）
-    if result["models"]:
-        picked = result["models"][0]["value"]
-        for m in result["models"]:
+    # 选出最合理的默认值（外部目录有效且有模型时优先从外部目录挑；主模型优先 qtip_2bit，LoRA 优先 dmd2 v4 > v3）
+    model_pool = ext["models"] if (result["extra_dir_valid"] and ext["models"]) else result["models"]
+    if model_pool:
+        picked = model_pool[0]["value"]
+        for m in model_pool:
             if "qtip_2bit" in m["label"].lower():
                 picked = m["value"]
                 break
         result["defaults"]["model"] = picked
 
+    lora_pool = ext["loras"] if (result["extra_dir_valid"] and ext["loras"]) else result["loras"]
     best_lora = "none"
-    for lr in result["loras"]:
+    for lr in lora_pool:
         low = lr["label"].lower()
-        if "dmd2_v4" in low or "dmd2" in low and "v4" in low:
+        if "dmd2_v4" in low or ("dmd2" in low and "v4" in low):
             best_lora = lr["value"]
             break
     if best_lora == "none":
-        for lr in result["loras"]:
+        for lr in lora_pool:
             low = lr["label"].lower()
             if "dmd2" in low:
                 best_lora = lr["value"]

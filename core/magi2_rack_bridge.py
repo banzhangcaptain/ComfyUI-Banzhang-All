@@ -222,12 +222,7 @@ def resolve_rack_bindings(
         ref_slot = None
     elif ref_sel == "auto":
         if mode == "bridge":
-            if len(visual_ordered) >= 2:
-                ref_slot = visual_ordered[1]
-            elif len(visual_ordered) == 1:
-                ref_slot = visual_ordered[0]
-            else:
-                ref_slot = None
+            ref_slot = visual_ordered[1] if len(visual_ordered) >= 2 else None
         elif mode == "i2v":
             ref_slot = visual_ordered[1] if len(visual_ordered) >= 2 else None
         else:

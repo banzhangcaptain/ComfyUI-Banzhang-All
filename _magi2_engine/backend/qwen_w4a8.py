@@ -37,7 +37,7 @@ class _MetaLinearW4A8:
     ) -> Callable:
         orig_fwd = mod.forward
         if use_cuda_ck and bits == 4:
-            import comfy_kitchen as ck
+            from .kitchen import function as kitchen
 
             cb_f = cb.float() if cb is not None else None
             bias_dev = bias
@@ -47,7 +47,7 @@ class _MetaLinearW4A8:
                 x2 = x.reshape(-1, orig_shape[-1])
                 if x2.dtype != torch.bfloat16:
                     x2 = x2.to(torch.bfloat16)
-                out = ck.w4a8_int8_linear(
+                out = kitchen("w4a8_int8_linear", x.device)(
                     x2, q, sr, sc, codebook=cb_f, bias=bias_dev,
                     group_size=gs, convrot_groupsize=rot, out_dtype=x.dtype,
                 )
@@ -69,6 +69,30 @@ class _MetaLinearW4A8:
         if bias is not None:
             _set_module_param(mod, "bias", bias)
         return orig_fwd
+
+
+def _use_torch_gated_delta_rule() -> None:
+    """On gfx10, FLA's Triton kernels abort the process. Put the pure PyTorch functions back.
+
+    ``use_kernelized_func`` replaces the module globals at import, and the forward looks them
+    up at call time, so this still wins after ``modeling_qwen3_5`` has been imported. No effect
+    on NVIDIA, or on ROCm archs where Triton GEMM is left on.
+    """
+    from .rocm_guard import skip_triton_bf16_gemm
+
+    if not skip_triton_bf16_gemm():
+        return
+    import inspect
+
+    from transformers.models.qwen3_5 import modeling_qwen3_5 as qwen35
+
+    for name in (
+        "torch_chunk_gated_delta_rule",
+        "torch_recurrent_gated_delta_rule",
+    ):
+        fn = getattr(qwen35, name, None)
+        if fn is not None:
+            setattr(qwen35, name, inspect.unwrap(fn))
 
 
 class W4A8JointTextEncoder:
@@ -98,6 +122,7 @@ class W4A8JointTextEncoder:
         )
 
         check_transformers(transformers.__version__)
+        _use_torch_gated_delta_rule()
 
         self.device = torch.device(device)
         self.stream_layers = bool(stream_layers)
@@ -328,6 +353,27 @@ class W4A8JointTextEncoder:
         gc.collect()
         if self.device.type == "cuda":
             torch.cuda.empty_cache()
+
+    @torch.inference_mode()
+    def encode_plain(self, prompt: str) -> Tensor:
+        """The bare prompt without a chat template and with CJK characters split off, as the refiner was trained."""
+        import re
+
+        cjk = "[\u1100-\u11ff\u2e80-\ua4cf\ua840-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff65-\uffdc\U00020000-\U0002ffff]"
+        tokenizer = self.processor.tokenizer
+        ids = [i for part in re.split(f"({cjk})", prompt) if part
+               for i in tokenizer(part, add_special_tokens=False)["input_ids"]]
+        if not ids:
+            raise ValueError("The prompt is empty")
+        ids = torch.tensor([ids], device=self.device)
+        result = self.model(
+            inputs_embeds=self.model.language_model.embed_tokens(ids),
+            position_ids=torch.arange(ids.shape[1], device=self.device).expand(3, 1, -1),
+            attention_mask=torch.ones_like(ids),
+            use_cache=False,
+            output_hidden_states=True,
+        )
+        return result.hidden_states[-3][0].to(device="cpu", dtype=torch.bfloat16)
 
     @torch.inference_mode()
     def encode(self, prompt: str, groups: list[dict]) -> Tensor:
