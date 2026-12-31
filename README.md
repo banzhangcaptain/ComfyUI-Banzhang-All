@@ -51,6 +51,10 @@ The codes below are **donation QR codes**; the WeChat QR code in "Contact & Upda
 
 <a href="assets/video-combine-grader.png"><img src="assets/video-combine-grader.png" width="560" alt="Video Combine cinema grader"></a>
 
+**MAGI-2 Studio**: all-in-one audio/video generation with adaptive GPU status, model catalog, live progress and built-in preview.
+
+<a href="assets/magi2-studio.png"><img src="assets/magi2-studio.png" width="560" alt="MAGI-2 Studio"></a>
+
 ## External Components & Licenses
 
 - **Model mirrors**: the author keeps all models required by this pack in one place, ready to download:
@@ -337,6 +341,10 @@ Please open a GitHub Issue and include your ComfyUI version plus the last lines 
 **视频合并 ＋ 电影调色台**：WebGL2 实时调色，胶片预设、3D LUT 与曝光／色彩参数即时预览。
 
 <a href="assets/video-combine-grader.png"><img src="assets/video-combine-grader.png" width="560" alt="视频合并电影调色台"></a>
+
+**MAGI-2 全能音视频引擎**：文生／图生／声音引导一体生成，实时硬件状态、模型仓选择、逐层调度进度与内置实时预览。
+
+<a href="assets/magi2-studio.png"><img src="assets/magi2-studio.png" width="560" alt="MAGI-2 全能音视频引擎"></a>
 
 ## 外部组件与许可说明
 

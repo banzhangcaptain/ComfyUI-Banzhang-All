@@ -329,18 +329,33 @@ def _query_ram():
 
 def _detect_attention_backends():
     """检测本机实际可用的 MAGI-2 注意力加速后端（严格与 _magi2_engine/backend/attention.py 对齐）。"""
-    avail = ["Default", "Similar"]
+    avail = ["Default"]
     has_sage = False
     has_flash = False
     has_triton = False
     has_sol_sparse = False
     has_spark = False
+    has_similar = False
     has_entropack = False
+
+    cuda_ok = False
+    sm_major = 0
+    try:
+        if torch.cuda.is_available():
+            cuda_ok = True
+            sm_major = int(torch.cuda.get_device_capability(0)[0])
+    except Exception:
+        pass
+
+    if cuda_ok:
+        has_similar = True
+        avail.append("Similar")
 
     try:
         import sageattention  # noqa: F401
-        has_sage = True
-        avail.append("SageAttention")
+        if cuda_ok:
+            has_sage = True
+            avail.append("SageAttention")
     except Exception:
         pass
 
@@ -350,22 +365,45 @@ def _detect_attention_backends():
     except Exception:
         pass
 
+    # comfy_kitchen 探测：Sol Sparse 与 Spark 独立判断，避免签名差异导致互相吞掉
     try:
         import comfy_kitchen as ck
-        has_spark = True
-        if hasattr(ck, "sol_attn_is_available") and ck.sol_attn_is_available():
-            has_sol_sparse = True
-            avail.append("Sol Sparse")
-        avail.append("Spark")
+        if cuda_ok:
+            if hasattr(ck, "sol_attn_is_available"):
+                sol_ok = False
+                dev = torch.device("cuda", 0)
+                for args in ((dev, 128), (dev,), ()):
+                    try:
+                        sol_ok = bool(ck.sol_attn_is_available(*args))
+                        break
+                    except TypeError:
+                        continue
+                    except Exception:
+                        break
+                if sol_ok:
+                    has_sol_sparse = True
+                    avail.append("Sol Sparse")
+            # Spark 需要 comfy-kitchen >= 0.2.44 且 CUDA 可用（或存在对应实现）
+            ck_ver = str(getattr(ck, "__version__", "") or "")
+            ver_ok = True
+            if ck_ver:
+                try:
+                    parts = [int(p) for p in ck_ver.split(".")[:3]]
+                    while len(parts) < 3:
+                        parts.append(0)
+                    ver_ok = tuple(parts) >= (0, 2, 44)
+                except Exception:
+                    ver_ok = True
+            if ver_ok:
+                has_spark = True
+                avail.append("Spark")
     except Exception:
         pass
 
-    try:
-        import flash_attn  # noqa: F401
+    # Flash H8 底层走 PyTorch 内置 aten._scaled_dot_product_flash_attention（无需 flash_attn 包）
+    if cuda_ok and sm_major >= 8:
         has_flash = True
         avail.append("Flash H8")
-    except Exception:
-        pass
 
     try:
         import cupy  # noqa: F401
@@ -381,7 +419,7 @@ def _detect_attention_backends():
         "sol_sparse": has_sol_sparse,
         "flash": has_flash,
         "spark": has_spark,
-        "similar": True,
+        "similar": has_similar,
         "entropack": has_entropack,
     }
 
@@ -758,11 +796,13 @@ def compute_adaptive_plan(
     seconds=5.0,
     fps=12.5,
     batch_size=1,
+    is_entropack=False,
 ):
     """
     千卡自适应调度公式：
     根据真实空闲显存、系统可用内存、GPU SM 架构和本次分辨率/时长，
     动态给出最优 VRAM 缓存、RAM 缓存、experts_per_batch、token_chunk、tile_size 与注意力后端。
+    对 EntroPack 模型自动预留解包缓冲区显存护盾，避免爆显存。
     """
     vram_total = float(hw.get("vram_total_gb") or 0.0)
     vram_free = float(hw.get("vram_free_gb") or 0.0)
@@ -789,6 +829,15 @@ def compute_adaptive_plan(
         ram_reserve = max(8.5, ram_total * 0.22)
         epb_cap = 128
         chunk_cap = 2048
+
+    # EntroPack 需要额外约 4.2~6.5 GiB GPU 解包工作区（对齐官方 pipeline.py -5.5 GiB 基线）
+    if is_entropack:
+        if strategy == "conservative":
+            vram_shield = max(vram_shield, 6.5 if vram_total >= 16.0 else 4.5)
+        elif strategy == "aggressive":
+            vram_shield = max(vram_shield, 4.5 if vram_total >= 16.0 else 3.5)
+        else:
+            vram_shield = max(vram_shield, 5.5 if vram_total >= 16.0 else 4.0)
 
     # 1. 显存权重缓存预算（动态公式，解决 24G 卡锁死 7G 与低显存不弹性问题）
     raw_vram_cache = vram_free - compute_gb - vram_shield
@@ -933,7 +982,10 @@ def _scan_extra_directory(extra_dir):
         if (cur / "config.json").is_file() and (
             (cur / "tokenizer.json").is_file() or (cur / "tokenizer_config.json").is_file()
         ):
-            if "qwen" in cur.name.lower() or "text_encoder" in cur.name.lower():
+            # 仅当目录内真实存在 .safetensors 权重时才视为文本编码器，过滤纯 tokenizer 空壳目录
+            if ("qwen" in cur.name.lower() or "text_encoder" in cur.name.lower()) and any(
+                cur.glob("*.safetensors")
+            ):
                 found["text_encoders"].append({"label": "[外部] " + cur.name, "value": str(cur)})
 
         if depth >= max_depth:
@@ -961,15 +1013,11 @@ def _scan_extra_directory(extra_dir):
                     found["audio_decoders"].append({"label": "[外部] " + ear_dir.name, "value": str(ear_dir)})
             elif low.endswith(".pt") and ("refiner" in low or "adapter" in low or "1step" in low):
                 found["refiner_loras"].append({"label": "[外部] " + name, "value": str(entry)})
-            elif low.endswith(".gguf") and ("qwen" in low or "text" in low):
-                found["text_encoders"].append({"label": "[外部] " + name, "value": str(entry)})
             elif low.endswith(".pth") and ("wan" in low or "vae" in low):
                 found["i2v_vaes"].append({"label": "[外部] " + name, "value": str(entry)})
             elif low.endswith(".safetensors"):
                 if "qwen" in low:
                     found["text_encoders"].append({"label": "[外部] " + name, "value": str(entry)})
-                elif ("wan2" in low or "wan_2" in low) and "vae" in low:
-                    found["i2v_vaes"].append({"label": "[外部] " + name, "value": str(entry)})
                 elif "refiner" in low:
                     if "lora" in low or "1step" in low or "adapter" in low or "distill" in low:
                         found["refiner_loras"].append({"label": "[外部] " + name, "value": str(entry)})
@@ -1107,13 +1155,14 @@ def scan_all_models(extra_dir=""):
         "refiner_lora": ext["refiner_loras"][0]["value"] if ext["refiner_loras"] else "",
     }
 
-    # 选出最合理的默认值（外部目录有效且有模型时优先从外部目录挑；主模型优先 qtip_2bit，LoRA 优先 dmd2 v4 > v3）
+    # 选出最合理的默认值（外部目录有效且有模型时优先从外部目录挑；主模型优先 entropack > qtip_2bit，LoRA 优先 dmd2 v4 > v3）
     model_pool = ext["models"] if (result["extra_dir_valid"] and ext["models"]) else result["models"]
     if model_pool:
         picked = model_pool[0]["value"]
-        for m in model_pool:
-            if "qtip_2bit" in m["label"].lower():
-                picked = m["value"]
+        for kw in ("entropack", "qtip_2bit"):
+            hit = next((m["value"] for m in model_pool if kw in m["label"].lower()), "")
+            if hit:
+                picked = hit
                 break
         result["defaults"]["model"] = picked
 

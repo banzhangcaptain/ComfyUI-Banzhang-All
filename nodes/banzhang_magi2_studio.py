@@ -115,8 +115,32 @@ try:
             batch_size = max(1, int(float(q.get("batch_size") or 1)))
         except Exception:
             batch_size = 1
+        model_hint = str(q.get("model") or "").strip().strip('"').strip("'").strip()
+        hw_only = str(q.get("hw_only") or "").strip() in ("1", "true", "yes")
 
         hw = probe_hardware(extra_dir=extra_dir)
+        if hw_only:
+            is_ep = _detect_is_entropack(model_hint)
+            plan = compute_adaptive_plan(
+                hw,
+                strategy=strategy,
+                width=width,
+                height=height,
+                seconds=seconds,
+                fps=fps,
+                batch_size=1,
+                is_entropack=is_ep,
+            )
+            return web.json_response({
+                "ok": True,
+                "hw_only": True,
+                "hw": hw,
+                "plan": plan,
+            })
+
+        models = scan_all_models(extra_dir=extra_dir)
+        eff_model_hint = model_hint or (models.get("defaults") or {}).get("model", "")
+        is_ep = _detect_is_entropack(eff_model_hint)
         plan = compute_adaptive_plan(
             hw,
             strategy=strategy,
@@ -124,9 +148,9 @@ try:
             height=height,
             seconds=seconds,
             fps=fps,
-            batch_size=batch_size,
+            batch_size=1,
+            is_entropack=is_ep,
         )
-        models = scan_all_models(extra_dir=extra_dir)
 
         samplers = ["euler", "euler_ancestral", "heun", "dpm_2", "lms", "dpmpp_2m", "uni_pc"]
         schedulers = ["magi2_shifted", "simple", "normal", "karras", "sgm_uniform", "beta"]
@@ -181,6 +205,37 @@ def _is_existing_path(val):
         return Path(str(val)).expanduser().exists()
     except Exception:
         return False
+
+
+def _detect_is_entropack(model_sel):
+    """优先调用底层 entropack_ops.is_entropack_dir 真实识别 EntroPack 模型，辅以文件名兜底。"""
+    if not model_sel:
+        return False
+    s = str(model_sel).strip().strip('"').strip("'").strip()
+    if not s:
+        return False
+    try:
+        from .._magi2_engine.backend.entropack_ops import is_entropack_dir
+        p = Path(s).expanduser()
+        if p.exists() and is_entropack_dir(p):
+            return True
+    except Exception:
+        pass
+    return "entropack" in Path(s).name.lower()
+
+
+def _is_placeholder_black_frame(img):
+    """识别上游媒体架取帧节点在空槽时输出的 64x64 全黑占位图，避免误触发 I2V/R2V。"""
+    if img is None:
+        return False
+    try:
+        if hasattr(img, "ndim") and img.ndim == 4:
+            if int(img.shape[0]) == 1 and int(img.shape[1]) == 64 and int(img.shape[2]) == 64:
+                if float(img.abs().max().item()) == 0.0:
+                    return True
+    except Exception:
+        pass
+    return False
 
 
 def _resolve_component_sel(kind, raw_sel, models_info, paths_mod):
@@ -289,9 +344,23 @@ class BanZhang_MAGI2Studio:
         pipeline_mod = mods["pipeline"]
         paths_mod = mods["paths"]
 
+        # 0.0 过滤上游媒体架取帧节点的 64x64 空槽全黑占位图，防止误触发 I2V / R2V
+        if _is_placeholder_black_frame(first_frame):
+            print("⚠️ [班长·MAGI-2] 检测到「首帧图像」为空槽 64×64 纯黑占位图，已自动忽略。")
+            first_frame = None
+        if _is_placeholder_black_frame(ref_image):
+            print("⚠️ [班长·MAGI-2] 检测到「参考图像」为空槽 64×64 纯黑占位图，已自动忽略。")
+            ref_image = None
+
         # 0. 可选解析媒体架 (H3_REFS) 与文案台 (prompt_text)，独立端口优先级更高
         ext_prompt_clean = None
         rack_note = ""
+        if prompt_text is not None and not str(prompt_text).strip():
+            print(
+                "⚠️ [班长·MAGI-2] 检测到已接「外接提示词(文案台)」但内容为空"
+                "（无 H3 导演台时请在文案台填写「片子级基调」，或断开连线改用本节点输入框），"
+                "本次已自动回退使用本节点提示词。"
+            )
         if refs is not None or (prompt_text is not None and str(prompt_text).strip()):
             raw_ext_prompt = str(prompt_text) if (prompt_text is not None and str(prompt_text).strip()) else str(cfg.get("prompt") or "")
             rack_res = resolve_rack_bindings(
@@ -312,64 +381,30 @@ class BanZhang_MAGI2Studio:
                 guide_audio = rack_res["guide_audio"]
             if prompt_text is not None and str(prompt_text).strip():
                 ext_prompt_clean = rack_res["prompt"]
-            elif refs is not None and bool(cfg.get("rack_strip_tags", True)):
+            elif refs is not None:
                 ext_prompt_clean = rack_res["prompt"]
             rack_note = rack_res["summary"]
             print("🗂️ [班长·MAGI-2] 已接入媒体架/文案台 → {}".format(rack_note))
 
         extra_dir = str(cfg.get("extra_dir") or "").strip().strip('"').strip("'").strip()
-        width = max(64, int(cfg.get("width") or 640) // 16 * 16)
-        height = max(64, int(cfg.get("height") or 352) // 16 * 16)
+        width = max(64, min(2048, int(cfg.get("width") or 640) // 16 * 16))
+        height = max(64, min(2048, int(cfg.get("height") or 352) // 16 * 16))
         seconds = max(0, min(30, int(round(float(cfg.get("seconds") if cfg.get("seconds") is not None else 5)))))
         fps = max(1.0, min(60.0, float(cfg.get("fps") or 12.5)))
-        batch_size = max(1, min(16, int(cfg.get("batch_size") or 1)))
+        raw_batch = int(cfg.get("batch_size") or 1)
+        if raw_batch > 1:
+            print("⚠️ [班长·MAGI-2] 本节点为单视频输出，已自动将 batch_size={} 锁定为 1 以避免白烧多倍算力。".format(raw_batch))
+        batch_size = 1
         strategy = str(cfg.get("strategy") or "balanced")
 
-        # 1. 实时硬件探测 + 千卡自适应计划
+        # 1. 实时硬件探测 + 扫描模型 + 优先解析主模型（以便识别 EntroPack 叠加 5.5G 显存护盾）
         hw = probe_hardware(extra_dir=extra_dir)
-        plan = compute_adaptive_plan(
-            hw,
-            strategy=strategy,
-            width=width,
-            height=height,
-            seconds=seconds,
-            fps=fps,
-            batch_size=batch_size,
-        )
         models_info = scan_all_models(extra_dir=extra_dir)
 
-        manual_hw = bool(cfg.get("manual_hw", False))
-        if manual_hw:
-            vram_preset = str(cfg.get("vram_preset") or "Manual")
-            vram_cache_gb = float(cfg.get("vram_cache_gb") or 0.0)
-            ram_cache_gb = float(cfg.get("ram_cache_gb") or 0.0)
-            experts_per_batch = int(cfg.get("experts_per_batch") or 64)
-            token_chunk = int(cfg.get("token_chunk") or 1024)
-            tile_size = int(cfg.get("tile_size") if cfg.get("tile_size") is not None else -1)
-            attn_raw = str(cfg.get("attention_backend") or "Auto")
-            attention_backend = plan["attention_backend"] if attn_raw == "Auto" else attn_raw
-            direct_io = bool(cfg.get("direct_io", True))
-            prefetch = bool(cfg.get("prefetch", True))
-            fast_grouped_mm = bool(cfg.get("fast_grouped_mm", True))
-        else:
-            vram_preset = plan["vram_preset"]
-            vram_cache_gb = plan["vram_cache_gb"]
-            ram_cache_gb = plan["ram_cache_gb"]
-            experts_per_batch = plan["experts_per_batch"]
-            token_chunk = plan["token_chunk"]
-            tile_size = plan["tile_size"]
-            attn_raw = str(cfg.get("attention_backend") or "Auto")
-            attention_backend = plan["attention_backend"] if attn_raw == "Auto" else attn_raw
-            direct_io = plan["direct_io"]
-            prefetch = plan["prefetch"]
-            fast_grouped_mm = plan["fast_grouped_mm"]
-
-        # 2. 解析主模型路径（兼容工作流残留旧模型名：若当前所选不存在，自动匹配外部盘/已发现模型）
         model_sel = str(cfg.get("model") or "").strip().strip('"').strip("'").strip()
         avail_model_opts = models_info.get("models") or []
         avail_model_vals = {m["value"] for m in avail_model_opts}
         if model_sel and not _is_existing_path(model_sel) and model_sel not in avail_model_vals:
-            # 优先按目录/文件名匹配外部盘或本机已扫到的同名模型
             base_low = Path(model_sel).name.lower()
             matched = ""
             for m in avail_model_opts:
@@ -386,18 +421,61 @@ class BanZhang_MAGI2Studio:
 
         model_override = model_sel if _is_existing_path(model_sel) else ""
         model_name_arg = model_sel
+        is_entropack = _detect_is_entropack(model_sel)
 
-        if "entropack" in Path(model_sel).name.lower():
+        if is_entropack:
             ensure_entropack_runtime()
 
+        plan = compute_adaptive_plan(
+            hw,
+            strategy=strategy,
+            width=width,
+            height=height,
+            seconds=seconds,
+            fps=fps,
+            batch_size=batch_size,
+            is_entropack=is_entropack,
+        )
+
+        manual_hw = bool(cfg.get("manual_hw", False))
+        if manual_hw:
+            vram_preset = str(cfg.get("vram_preset") or "Manual")
+            vram_cache_gb = max(0.0, float(cfg.get("vram_cache_gb") or 0.0))
+            ram_cache_gb = max(0.0, float(cfg.get("ram_cache_gb") or 0.0))
+            experts_per_batch = max(8, min(256, int(cfg.get("experts_per_batch") or 64)))
+            token_chunk = max(256, min(4096, int(cfg.get("token_chunk") or 1024)))
+            tile_size = int(cfg.get("tile_size") if cfg.get("tile_size") is not None else -1)
+            attn_raw = str(cfg.get("attention_backend") or "Auto")
+            attention_backend = plan["attention_backend"] if attn_raw == "Auto" else attn_raw
+            direct_io = bool(cfg.get("direct_io", True))
+            prefetch = bool(cfg.get("prefetch", True))
+            fast_grouped_mm = bool(cfg.get("fast_grouped_mm", True))
+        else:
+            vram_preset = plan["vram_preset"]
+            vram_cache_gb = plan["vram_cache_gb"]
+            ram_cache_gb = plan["ram_cache_gb"]
+            experts_per_batch = plan["experts_per_batch"]
+            token_chunk = max(256, min(4096, int(plan["token_chunk"])))
+            tile_size = plan["tile_size"]
+            attn_raw = str(cfg.get("attention_backend") or "Auto")
+            attention_backend = plan["attention_backend"] if attn_raw == "Auto" else attn_raw
+            direct_io = plan["direct_io"]
+            prefetch = plan["prefetch"]
+            fast_grouped_mm = plan["fast_grouped_mm"]
+
+        # 底层 MAGI2LoadModel 对非 EntroPack 模型遇到 ram_gb <= 0 会覆盖为自动吃满空闲 RAM；
+        # 传 0.01 (10MB) 可真正实现“禁用内存缓存”，避免 16G 内存机器逻辑反转。
+        eff_ram_gb_arg = 0.01 if (not is_entropack and ram_cache_gb <= 0.0) else ram_cache_gb
+
         print(
-            "🎬 [班长·MAGI-2全能引擎] GPU: {} ({}) | 空闲显存 {:.1f}/{:.1f}G | 可用内存 {:.1f}/{:.1f}G".format(
+            "🎬 [班长·MAGI-2全能引擎] GPU: {} ({}) | 空闲显存 {:.1f}/{:.1f}G | 可用内存 {:.1f}/{:.1f}G{}".format(
                 hw["gpu_name"],
                 hw["arch_label"],
                 hw["vram_free_gb"],
                 hw["vram_total_gb"],
                 hw["ram_free_gb"],
                 hw["ram_total_gb"],
+                " | EntroPack 护盾模式" if is_entropack else "",
             )
         )
         print(
@@ -426,7 +504,7 @@ class BanZhang_MAGI2Studio:
         loader = nodes_mod.MAGI2LoadModel()
         (model_bundle,) = loader.load(
             model=model_name_arg,
-            ram_gb=ram_cache_gb,
+            ram_gb=eff_ram_gb_arg,
             vram_preset=vram_preset,
             vram_cache_gb=vram_cache_gb,
             experts_per_batch=experts_per_batch,
@@ -487,11 +565,21 @@ class BanZhang_MAGI2Studio:
         ref_spec = None
         ref_latents = None
         if ref_image is not None:
-            if not any(tag in prompt_str for tag in ("@Image1", "figure_1", "ref_1")):
+            if not any(tag in prompt_str.lower() for tag in ("@image1", "figure_1", "ref_1")):
                 prompt_str = "figure_1 " + prompt_str
             ref_media_node = nodes_mod.MAGI2W4A8ReferenceMedia()
             if hasattr(ref_image, "ndim") and ref_image.ndim == 4 and ref_image.shape[0] > 1:
                 batch_n = int(ref_image.shape[0])
+                if batch_n > 50:
+                    # 防止视频帧批量直连参考图端口触发底层 50 图上限报错，自动等距抽帧至 16 张
+                    step_idx = [int(round(i * (batch_n - 1) / 15.0)) for i in range(16)]
+                    ref_image = ref_image[step_idx]
+                    print(
+                        "⚠️ [班长·MAGI-2] 「参考图像」输入包含 {} 帧（超过上限 50 张），已自动等距抽选 16 张关键帧。".format(
+                            batch_n
+                        )
+                    )
+                    batch_n = int(ref_image.shape[0])
                 for idx in range(0, batch_n, 4):
                     chunk = ref_image[idx : idx + 4]
                     kw = {"prev_refs": ref_spec, "image": chunk[0:1]}
@@ -622,9 +710,9 @@ class BanZhang_MAGI2Studio:
         sampler_name = str(cfg.get("sampler_name") or "euler")
         scheduler = str(cfg.get("scheduler") or "magi2_shifted")
         speed_mode = str(cfg.get("speed_mode") or "Exact")
-        top_k = max(1, min(16, int(cfg.get("top_k") or 8)))
-        video_shift = float(cfg.get("video_shift") if cfg.get("video_shift") is not None else 7.0)
-        audio_shift = float(cfg.get("audio_shift") if cfg.get("audio_shift") is not None else 3.0)
+        top_k = max(1, min(8, int(cfg.get("top_k") or 8)))
+        video_shift = max(0.5, min(15.0, float(cfg.get("video_shift") if cfg.get("video_shift") is not None else 7.0)))
+        audio_shift = max(0.5, min(15.0, float(cfg.get("audio_shift") if cfg.get("audio_shift") is not None else 3.0)))
         # 面板已内置高清动态预览 (live_metrics / film_cb)，禁用底层潜空间伪彩 b_preview，避免节点底部出现花色叠图
         preview_step = 0
         save_resume = bool(cfg.get("save_resume_checkpoint", False))
@@ -633,28 +721,89 @@ class BanZhang_MAGI2Studio:
         if grow_mode not in ("Off", "2 sizes", "3 sizes"):
             grow_mode = "Off"
 
+        # Grow 组合参数防崩校验：底层硬性要求 euler / magi2_shifted / shift 7.0 & 3.0 / batch_size=1
+        if grow_mode != "Off":
+            if (
+                sampler_name != "euler"
+                or scheduler != "magi2_shifted"
+                or abs(video_shift - 7.0) > 1e-4
+                or abs(audio_shift - 3.0) > 1e-4
+            ):
+                print(
+                    "⚠️ [班长·MAGI-2] 开启「低分起手加速(Grow)」需使用默认采样参数"
+                    "（euler / magi2_shifted / shift 7.0 & 3.0），已自动临时对齐以避免报错。"
+                )
+                sampler_name = "euler"
+                scheduler = "magi2_shifted"
+                video_shift = 7.0
+                audio_shift = 3.0
+
         sampler_node = nodes_mod.MAGI2Sampler()
-        samples_dict, sampler_report = sampler_node.sample(
-            model=model_bundle,
-            positive=positive_cond,
-            latent_image=latent_dict,
-            seed=seed,
-            steps=steps,
-            sampler_name=sampler_name,
-            scheduler=scheduler,
-            speed_mode=speed_mode,
-            live_metrics=True,
-            top_k=top_k,
-            video_shift=video_shift,
-            audio_shift=audio_shift,
-            attention_backend=attention_backend,
-            spark_keep_percent=spark_keep_percent,
-            preview_step=preview_step,
-            save_resume_checkpoint=save_resume,
-            ref_latents=ref_latents,
-            grow=grow_mode,
-            unique_id=unique_id,
-        )
+        # Grow 放大需读取 Wan2.2_VAE.pth；若用户使用外部目录，直接透传外部路径避免降级 bicubic 重影
+        if grow_mode != "Off" and _is_existing_path(i2v_vae_sel):
+            _ext_vae_p = Path(i2v_vae_sel).expanduser()
+            sampler_node._vae_path = lambda _p=_ext_vae_p: _p
+
+        def _run_sample(cur_bundle):
+            return sampler_node.sample(
+                model=cur_bundle,
+                positive=positive_cond,
+                latent_image=latent_dict,
+                seed=seed,
+                steps=steps,
+                sampler_name=sampler_name,
+                scheduler=scheduler,
+                speed_mode=speed_mode,
+                live_metrics=True,
+                top_k=top_k,
+                video_shift=video_shift,
+                audio_shift=audio_shift,
+                attention_backend=attention_backend,
+                spark_keep_percent=spark_keep_percent,
+                preview_step=preview_step,
+                save_resume_checkpoint=save_resume,
+                ref_latents=ref_latents,
+                grow=grow_mode,
+                unique_id=unique_id,
+            )
+
+        try:
+            samples_dict, sampler_report = _run_sample(model_bundle)
+        except torch.cuda.OutOfMemoryError:
+            if manual_hw:
+                raise
+            # 非手动覆写模式触发 OOM 时，自动清显存并切换底层 Auto 安全模式降配抢救一次
+            print("⚠️ [班长·MAGI-2] 检测到显存不足，自动切换至安全防爆模式降配重试…")
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            rescue_vram = max(0.0, round(vram_cache_gb * 0.4, 1))
+            (rescue_bundle,) = loader.load(
+                model=model_name_arg,
+                ram_gb=eff_ram_gb_arg,
+                vram_preset="Auto (Detect GPU)",
+                vram_cache_gb=rescue_vram,
+                experts_per_batch=min(32, experts_per_batch),
+                token_chunk=min(1024, token_chunk),
+                prefetch=prefetch,
+                fast_grouped_mm=fast_grouped_mm,
+                direct_io=direct_io,
+                model_path_override=model_override,
+            )
+            if lora_sel and lora_sel.lower() != "none":
+                lora_loader = nodes_mod.MAGI2W4A8LoadLoRA()
+                lora_override = lora_sel if _is_existing_path(lora_sel) else ""
+                lora_strength = float(cfg.get("lora_strength") if cfg.get("lora_strength") is not None else 1.0)
+                skip_layers = str(cfg.get("skip_layers") or "auto")
+                (rescue_bundle,) = lora_loader.load_lora(
+                    model=rescue_bundle,
+                    lora=lora_sel,
+                    strength=lora_strength,
+                    lora_path_override=lora_override,
+                    skip_layers=skip_layers,
+                )
+            model_bundle = rescue_bundle
+            samples_dict, sampler_report = _run_sample(model_bundle)
 
         # 8.5 可选 Refiner 1 步高清放大精修（12.5 fps → ~2x 分辨率 & 25 fps，声音原样保留）
         refiner_note = ""
@@ -706,7 +855,23 @@ class BanZhang_MAGI2Studio:
                     te_path_for_ref = Path(te_sel).expanduser()
                 else:
                     te_path_for_ref = paths_mod.resolve_asset("text_encoder", te_sel)
-                r_texts = pipeline_mod.encode_plain(te_path_for_ref, r_prompts, model_bundle["code_dir"])
+                try:
+                    r_texts = pipeline_mod.encode_plain(te_path_for_ref, r_prompts, model_bundle["code_dir"])
+                except Exception:
+                    if tokenizer_dir and _is_existing_path(tokenizer_dir) and hasattr(pipeline_mod, "W4A8JointTextEncoder"):
+                        pipeline_mod.free_memory(r_device, unload_models=True)
+                        _enc = pipeline_mod.W4A8JointTextEncoder(
+                            qwen_w4a8_path=te_path_for_ref,
+                            tokenizer_dir=Path(tokenizer_dir),
+                            device=r_device,
+                            stream_layers=True,
+                        )
+                        try:
+                            r_texts = [_enc.encode_plain(p) for p in r_prompts]
+                        finally:
+                            _enc.close()
+                    else:
+                        raise
             except Exception as _te_err:
                 print("⚠️ [班长·MAGI-2 Refiner] 纯文本重编码跳过，复用采样提示词特征: {}".format(_te_err))
 
@@ -753,6 +918,9 @@ class BanZhang_MAGI2Studio:
             audio_stats_override=audio_stats_override,
             clip_index=0,
         )
+        # 单帧模式开启 Refiner 时，底层按 25fps 尾帧对齐会补出 1 帧重复帧；裁剪回单帧
+        if seconds <= 0 and bool(cfg.get("refiner_enable", False)) and hasattr(images, "shape") and int(images.shape[0]) > 1:
+            images = images[:1]
 
         elapsed = time.time() - t0
         report_lines = [

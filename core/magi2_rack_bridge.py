@@ -92,11 +92,18 @@ def extract_prompt_mentions(prompt):
     return out
 
 
-def clean_prompt_tags(prompt, strip_tags=True):
-    """按需清理媒体架 @图片N / @视频N / @音频N 标签，防止非 H3 模型把标签当画面文字绘制。"""
+def clean_prompt_tags(prompt, strip_tags=True, translate_r2v=False):
+    """按需清理或转译媒体架 @图片N / @视频N / @音频N 标签。
+    - strip_tags=True: 移除标签，防止非 R2V 模型把标签当画面文字绘制。
+    - strip_tags=False 且 translate_r2v=True: 无损转译为 MAGI-2 原生识别的英文 @imageN / @videoN / @audioN。
+    """
     if not prompt or not isinstance(prompt, str):
         return ""
     if not strip_tags:
+        if translate_r2v:
+            en_map = {"图片": "image", "视频": "video", "音频": "audio"}
+            translated = _TAG_PAT.sub(lambda m: "@{}{}".format(en_map[m.group(1)], int(m.group(2))), prompt)
+            return translated.strip()
         return prompt.strip()
     cleaned = _TAG_PAT.sub("", prompt)
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
@@ -162,7 +169,7 @@ def resolve_rack_bindings(
     parsed = parse_h3_refs(refs)
     raw_prompt = str(prompt_text or "")
     mentions = extract_prompt_mentions(raw_prompt)
-    final_prompt = clean_prompt_tags(raw_prompt, strip_tags=strip_tags)
+    final_prompt = clean_prompt_tags(raw_prompt, strip_tags=strip_tags, translate_r2v=(mode != "bridge"))
 
     # 收集候选视觉槽位（提示词点名优先，其次媒体架顺序）
     visual_by_key = {}
@@ -231,12 +238,15 @@ def resolve_rack_bindings(
     else:
         ref_slot = _find_slot(parsed, ref_sel)
 
-    # 3. 决定引导音频槽位
+    # 3. 决定引导音频槽位（仅 bridge / a2v 模式下自动绑定，避免 t2v / i2v 被意外劫持或单帧报错）
     aud_sel = str(guide_audio_slot or "auto").strip()
     if aud_sel == "none":
         aud_slot = None
     elif aud_sel == "auto":
-        aud_slot = audio_ordered[0] if audio_ordered else None
+        if mode in ("bridge", "a2v"):
+            aud_slot = audio_ordered[0] if audio_ordered else None
+        else:
+            aud_slot = None
     else:
         aud_slot = _find_slot(parsed, aud_sel)
 
@@ -271,7 +281,8 @@ def resolve_rack_bindings(
             notes.append("引导音 加载失败({}): {}".format(aud_slot["tag"], e))
 
     if raw_prompt.strip():
-        notes.append("提示词: {} 字{}".format(len(final_prompt), "（已剥离@标签）" if strip_tags else "（保留原标签）"))
+        tag_mode_txt = "（已剥离@标签）" if strip_tags else ("（已转译英文R2V标签）" if mode != "bridge" else "（保留原标签）")
+        notes.append("提示词: {} 字{}".format(len(final_prompt), tag_mode_txt))
 
     summary = " | ".join(notes) if notes else "未绑定媒体架素材"
     return {

@@ -316,6 +316,8 @@ const DEFAULT_CFG = {
 .bzm-pill-indigo{background:var(--bm-accent-soft);border-color:var(--bm-accent-bd);color:var(--bm-accent-ink)}
 .bzm-pill-amber{background:var(--bm-pill-amber-bg);border-color:var(--bm-pill-amber-bd);color:var(--bm-pill-amber-ink)}
 .bzm-pill-dot{width:7px;height:7px;border-radius:50%;background:#22C55E;flex-shrink:0}
+.bzm-pill-dot.live{animation:bzmPulse 2.4s ease-in-out infinite}
+@keyframes bzmPulse{0%,100%{opacity:1;box-shadow:0 0 0 0 rgba(34,197,94,.45)}50%{opacity:.65;box-shadow:0 0 0 4px rgba(34,197,94,0)}}
 .bzm-btn{
     border:1px solid var(--bm-line);background:var(--bm-card);color:var(--bm-ink2);
     border-radius:999px;padding:4px 10px;font-size:11px;font-weight:600;
@@ -325,13 +327,14 @@ const DEFAULT_CFG = {
 .bzm-btn-dark{background:var(--bm-btn-dark);border-color:var(--bm-btn-dark);color:#FFFFFF}
 .bzm-btn-dark:hover{background:var(--bm-btn-dark-hover);color:#FFFFFF;border-color:var(--bm-btn-dark-hover)}
 
-.bzm-grid{display:grid;grid-template-columns:1.12fr 1fr;gap:10px;margin-bottom:10px}
+.bzm-grid{display:grid;grid-template-columns:1.12fr 1fr;gap:10px;margin-bottom:10px;align-items:stretch}
 .bzm-col{display:flex;flex-direction:column;gap:10px;min-width:0}
 .bzm-card{
     background:var(--bm-card);border:1px solid var(--bm-card-bd);border-radius:14px;
     padding:10px 12px;box-shadow:var(--bm-card-shadow);
     min-width:0;
 }
+.bzm-create-card{flex:1;display:flex;flex-direction:column}
 .bzm-card-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px}
 .bzm-card-title{font-size:12.5px;font-weight:700;color:var(--bm-ink-strong);display:flex;align-items:center;gap:6px}
 
@@ -348,7 +351,7 @@ const DEFAULT_CFG = {
 .bzm-seg-btn.active-dark{background:var(--bm-btn-dark);color:#FFFFFF;box-shadow:0 2px 6px rgba(24,24,27,.22)}
 
 .bzm-textarea{
-    width:100%;height:74px;resize:none;border:1px solid var(--bm-line-soft);border-radius:10px;
+    width:100%;min-height:92px;flex:1;resize:none;border:1px solid var(--bm-line-soft);border-radius:10px;
     padding:8px 9px;font-size:12px;line-height:1.45;color:var(--bm-ink);
     background:var(--bm-surf);outline:none;font-family:inherit;user-select:text;
     margin-top:8px;transition:border-color .15s ease;
@@ -394,7 +397,7 @@ const DEFAULT_CFG = {
 .bzm-gpu-line{display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin-bottom:6px}
 .bzm-gpu-name{font-size:12.5px;font-weight:700;color:var(--bm-ink-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bzm-gpu-sub{font-size:10.5px;color:var(--bm-ink3);font-family:'Consolas',monospace;white-space:nowrap}
-.bzm-meter-row{display:grid;grid-template-columns:54px 1fr 78px;align-items:center;gap:6px;margin-top:5px}
+.bzm-meter-row{display:grid;grid-template-columns:54px 1fr 84px;align-items:center;gap:6px;margin-top:5px}
 .bzm-meter-lbl{font-size:11px;color:var(--bm-ink3);font-weight:600}
 .bzm-pills{display:grid;grid-template-columns:repeat(10,1fr);gap:3px}
 .bzm-pseg{height:7px;border-radius:999px;background:var(--bm-seg-off);transition:background .2s ease}
@@ -862,7 +865,7 @@ function buildStudioUI(node) {
     const leftCol = document.createElement("div");
     leftCol.className = "bzm-col";
     const createCard = document.createElement("div");
-    createCard.className = "bzm-card";
+    createCard.className = "bzm-card bzm-create-card";
     createCard.innerHTML = `
         <div class="bzm-card-hd">
             <div class="bzm-card-title">创作控制台</div>
@@ -917,7 +920,7 @@ function buildStudioUI(node) {
                 <button type="button" class="bzm-chip" data-fps="12.5">12.5</button>
                 <button type="button" class="bzm-chip" data-fps="25">25</button>
             </div>
-            <input type="number" class="bzm-num" style="width:52px" data-ref="fpsNum" min="1" max="60" step="0.5" title="支持手动自定义帧率（模型原生最佳为 12.5 / 25）">
+            <input type="number" class="bzm-num" style="width:60px" data-ref="fpsNum" min="1" max="60" step="0.5" title="支持手动自定义帧率（模型原生最佳为 12.5 / 25）">
             <span class="bzm-label" style="min-width:auto;margin-left:auto">种子</span>
             <input type="number" class="bzm-num" style="width:74px" data-ref="seedNum" step="1" min="-1" title="-1 表示每次随机种子">
         </div>
@@ -933,12 +936,21 @@ function buildStudioUI(node) {
             <span style="font-size:10.5px;color:var(--bm-ink3)">步</span>
         </div>
 
-        <div class="bzm-row" style="margin-top:9px">
+        <div class="bzm-row" style="margin-top:8px">
             <span class="bzm-label">N卡策略</span>
             <div class="bzm-seg" style="flex:1" data-ref="strategySeg">
                 <button type="button" class="bzm-seg-btn" data-st="conservative">保守防爆</button>
                 <button type="button" class="bzm-seg-btn" data-st="balanced">智能满载(推荐)</button>
                 <button type="button" class="bzm-seg-btn" data-st="aggressive">极限压榨</button>
+            </div>
+        </div>
+
+        <div class="bzm-row" style="margin-top:8px">
+            <span class="bzm-label">出片模式</span>
+            <div class="bzm-chips" style="flex:1" data-ref="quickSceneChips">
+                <button type="button" class="bzm-chip" style="flex:1;text-align:center" data-scene="fast_preview" title="6步 + 两段渐进低分起手加速">⚡ 极速出片</button>
+                <button type="button" class="bzm-chip" style="flex:1;text-align:center" data-scene="hd_refiner" title="6步 + 1步高清精修（12.5→25fps ~2.1x）">🎬 高清精修</button>
+                <button type="button" class="bzm-chip" style="flex:1;text-align:center" data-scene="native_hq" title="16步无 LoRA 纯底模精绘">💎 原生精绘</button>
             </div>
         </div>
     `;
@@ -952,7 +964,7 @@ function buildStudioUI(node) {
     hwCard.className = "bzm-card";
     hwCard.innerHTML = `
         <div class="bzm-card-hd">
-            <div class="bzm-card-title"><span class="bzm-pill-dot"></span>千卡硬件自适应</div>
+            <div class="bzm-card-title"><span class="bzm-pill-dot live"></span>千卡硬件自适应<span style="font-size:10px;font-weight:500;color:var(--bm-ink3);margin-left:2px" data-ref="hwLiveTick">实时</span></div>
             <span class="bzm-pill" data-ref="shieldPill">保护 -2.5 GB</span>
         </div>
         <div class="bzm-gpu-line">
@@ -1119,7 +1131,7 @@ function buildStudioUI(node) {
                     <div class="bzm-field"><label>显存缓存 (GB)</label><input type="number" class="bzm-num" style="width:100%" data-ref="vramCacheNum" step="0.5" min="0" max="80"></div>
                     <div class="bzm-field"><label>内存缓存 (GB)</label><input type="number" class="bzm-num" style="width:100%" data-ref="ramCacheNum" step="1" min="0" max="256"></div>
                     <div class="bzm-field"><label>专家批次 (experts_per_batch)</label><input type="number" class="bzm-num" style="width:100%" data-ref="epbNum" step="8" min="8" max="256"></div>
-                    <div class="bzm-field"><label>Token 分块 (token_chunk)</label><input type="number" class="bzm-num" style="width:100%" data-ref="chunkNum" step="256" min="256" max="8192"></div>
+                    <div class="bzm-field"><label>Token 分块 (token_chunk)</label><input type="number" class="bzm-num" style="width:100%" data-ref="chunkNum" step="256" min="256" max="4096"></div>
                     <div class="bzm-field"><label>VAE 解码分块 (-1自动 / 0关)</label><input type="number" class="bzm-num" style="width:100%" data-ref="tileNum" step="64" min="-1" max="1024"></div>
                 </div>
             </div>
@@ -1137,12 +1149,12 @@ function buildStudioUI(node) {
                         </select>
                     </div>
                     <div class="bzm-field"><label>LoRA 跳过层 (skip_layers)</label><input type="text" class="bzm-text" data-ref="skipLayersInput" placeholder="auto"></div>
-                    <div class="bzm-field"><label>Video Shift</label><input type="number" class="bzm-num" style="width:100%" data-ref="vShiftNum" step="0.5" min="0.5" max="20"></div>
-                    <div class="bzm-field"><label>Audio Shift</label><input type="number" class="bzm-num" style="width:100%" data-ref="aShiftNum" step="0.5" min="0.5" max="20"></div>
-                    <div class="bzm-field"><label>Top-K 专家数 / Batch</label>
+                    <div class="bzm-field"><label>Video Shift</label><input type="number" class="bzm-num" style="width:100%" data-ref="vShiftNum" step="0.5" min="0.5" max="15"></div>
+                    <div class="bzm-field"><label>Audio Shift</label><input type="number" class="bzm-num" style="width:100%" data-ref="aShiftNum" step="0.5" min="0.5" max="15"></div>
+                    <div class="bzm-field"><label>Top-K 专家数 / Batch (固定1)</label>
                         <div style="display:flex;gap:4px">
-                            <input type="number" class="bzm-num" style="flex:1" data-ref="topkNum" min="1" max="16" title="top_k">
-                            <input type="number" class="bzm-num" style="flex:1" data-ref="batchNum" min="1" max="16" title="batch_size">
+                            <input type="number" class="bzm-num" style="flex:1" data-ref="topkNum" min="1" max="8" title="top_k (1~8)">
+                            <input type="number" class="bzm-num" style="flex:1;opacity:0.65" data-ref="batchNum" min="1" max="1" value="1" disabled title="单视频输出节点固定为 1">
                         </div>
                     </div>
                     <div class="bzm-field"><label>Spark 保留比例 (%)</label><input type="number" class="bzm-num" style="width:100%" data-ref="sparkKeepNum" step="5" min="5" max="95" title="注意力选 Spark 时生效，默认 30%"></div>
@@ -1167,8 +1179,8 @@ function buildStudioUI(node) {
     });
 
     // 构建 4 行 10 格分段硬件胶囊条
-    const mVram = createMeterRow("显存缓存", "on-vram");
-    const mRam = createMeterRow("内存缓存", "on-ram");
+    const mVram = createMeterRow("实时显存", "on-vram");
+    const mRam = createMeterRow("实时内存", "on-ram");
     const mAttn = createMeterRow("加速后端", "on-attn");
     const mDisk = createMeterRow("硬盘空间", "on-disk");
     refs.metersBox.append(mVram.el, mRam.el, mAttn.el, mDisk.el);
@@ -1371,6 +1383,9 @@ function buildStudioUI(node) {
         refs.sceneCards.querySelectorAll("button").forEach((b) => {
             b.classList.toggle("active", b.dataset.scene === activeScene);
         });
+        refs.quickSceneChips.querySelectorAll("button").forEach((b) => {
+            b.classList.toggle("active", b.dataset.scene === activeScene);
+        });
         refs.sceneTag.textContent = activeScene === "hd_refiner"
             ? "高清成片"
             : activeScene === "fast_preview"
@@ -1503,7 +1518,7 @@ function buildStudioUI(node) {
             refs.fpsPresets.querySelectorAll("button").forEach((b) => {
                 b.classList.toggle("active", Math.abs(Number(b.dataset.fps) - v) < 0.01);
             });
-            const secTxt = Number(cfg.seconds) <= 0 ? "单帧" : `${Number(cfg.seconds).toFixed(1)}s`;
+            const secTxt = Number(cfg.seconds) <= 0 ? "单帧" : `${Math.round(Number(cfg.seconds))}s`;
             refs.specSummary.textContent = `${cfg.width}×${cfg.height} · ${secTxt} · ${cfg.fps}fps`;
         }
         saveState(node);
@@ -1544,13 +1559,13 @@ function buildStudioUI(node) {
         const v = parseInt(refs.stepsNum.value, 10);
         if (!isNaN(v) && v >= 1 && v <= 32) {
             cfg.steps = v;
-            cfg.speed_preset = v === 6 ? "fast6" : v === 16 ? "hq16" : "custom";
+            cfg.speed_preset = v === 6 ? "fast6" : v === 10 ? "mid10" : v === 16 ? "hq16" : "custom";
             saveState(node);
         }
     };
     refs.stepsNum.onchange = () => {
         cfg.steps = Math.max(1, Math.min(32, parseInt(refs.stepsNum.value, 10) || 6));
-        cfg.speed_preset = cfg.steps === 6 ? "fast6" : cfg.steps === 16 ? "hq16" : "custom";
+        cfg.speed_preset = cfg.steps === 6 ? "fast6" : cfg.steps === 10 ? "mid10" : cfg.steps === 16 ? "hq16" : "custom";
         syncUIFromCfg();
         saveState(node);
     };
@@ -1574,6 +1589,7 @@ function buildStudioUI(node) {
         };
     };
     bindSelect(refs.modelSel, "model");
+    refs.modelSel.addEventListener("change", () => scheduleProbe());
     bindSelect(refs.loraSel, "lora");
     bindSelect(refs.teSel, "text_encoder");
     bindSelect(refs.vdecSel, "video_decoder");
@@ -1614,46 +1630,49 @@ function buildStudioUI(node) {
         syncNodeSize(node);
     };
 
-    // 一键场景卡（方案 B）
-    refs.sceneCards.querySelectorAll("button").forEach((b) => {
-        b.onclick = () => {
-            const sc = b.dataset.scene;
-            if (sc === "fast_preview") {
-                cfg.speed_preset = "fast6";
-                cfg.steps = 6;
-                cfg.speed_mode = "Exact";
-                cfg.grow = "2 sizes";
-                cfg.refiner_enable = false;
-                if ((!cfg.lora || cfg.lora === "none") && node._bzDefaultLora && node._bzDefaultLora !== "none") {
-                    cfg.lora = node._bzDefaultLora;
-                    refs.loraSel.value = cfg.lora;
-                }
-            } else if (sc === "hd_refiner") {
-                cfg.speed_preset = "fast6";
-                cfg.steps = 6;
-                cfg.speed_mode = "Exact";
-                cfg.grow = "Off";
-                cfg.refiner_enable = true;
-                cfg.fps = 12.5;
-                cfg.fps_mode = "12.5";
-                if ((!cfg.lora || cfg.lora === "none") && node._bzDefaultLora && node._bzDefaultLora !== "none") {
-                    cfg.lora = node._bzDefaultLora;
-                    refs.loraSel.value = cfg.lora;
-                }
-            } else if (sc === "native_hq") {
-                cfg.speed_preset = "hq16";
-                cfg.steps = 16;
-                cfg.speed_mode = "Balanced (1.5x)";
-                cfg.grow = "Off";
-                cfg.refiner_enable = false;
-                cfg.lora = "none";
-                refs.loraSel.value = "none";
+    // 一键场景卡（左栏快捷按钮与高级区场景卡共用同一套逻辑）
+    function applyScenePreset(sc) {
+        if (sc === "fast_preview") {
+            cfg.speed_preset = "fast6";
+            cfg.steps = 6;
+            cfg.speed_mode = "Exact";
+            cfg.grow = "2 sizes";
+            cfg.refiner_enable = false;
+            if ((!cfg.lora || cfg.lora === "none") && node._bzDefaultLora && node._bzDefaultLora !== "none") {
+                cfg.lora = node._bzDefaultLora;
+                refs.loraSel.value = cfg.lora;
             }
-            syncUIFromCfg();
-            saveState(node);
-            scheduleProbe();
-            syncNodeSize(node);
-        };
+        } else if (sc === "hd_refiner") {
+            cfg.speed_preset = "fast6";
+            cfg.steps = 6;
+            cfg.speed_mode = "Exact";
+            cfg.grow = "Off";
+            cfg.refiner_enable = true;
+            cfg.fps = 12.5;
+            cfg.fps_mode = "12.5";
+            if ((!cfg.lora || cfg.lora === "none") && node._bzDefaultLora && node._bzDefaultLora !== "none") {
+                cfg.lora = node._bzDefaultLora;
+                refs.loraSel.value = cfg.lora;
+            }
+        } else if (sc === "native_hq") {
+            cfg.speed_preset = "hq16";
+            cfg.steps = 16;
+            cfg.speed_mode = "Balanced (1.5x)";
+            cfg.grow = "Off";
+            cfg.refiner_enable = false;
+            cfg.lora = "none";
+            refs.loraSel.value = "none";
+        }
+        syncUIFromCfg();
+        saveState(node);
+        scheduleProbe();
+        syncNodeSize(node);
+    }
+    refs.sceneCards.querySelectorAll("button").forEach((b) => {
+        b.onclick = () => applyScenePreset(b.dataset.scene);
+    });
+    refs.quickSceneChips.querySelectorAll("button").forEach((b) => {
+        b.onclick = () => applyScenePreset(b.dataset.scene);
     });
 
     // 专家底层调试折叠锁 + 3 标签页（方案 A + C）
@@ -1768,7 +1787,7 @@ function buildStudioUI(node) {
         refs.promptLinkBadge.style.display = hasExtPrompt ? "inline-flex" : "none";
         refs.promptInput.classList.toggle("ext-linked", hasExtPrompt);
         refs.promptInput.placeholder = hasExtPrompt
-            ? "已由左侧「外接提示词 (文案台)」接管，运行将优先使用文案台内容…"
+            ? "已接外接提示词（无导演台时请在文案台填「片子级基调」，空串将回退本框内容）…"
             : "输入画面与声音描述（支持中英文）…";
 
         if (info.connected) {
@@ -1792,12 +1811,96 @@ function buildStudioUI(node) {
     refs.rackStripChk.onchange = () => { cfg.rack_strip_tags = Boolean(refs.rackStripChk.checked); saveState(node); };
     refs.rackRefreshBtn.onclick = refreshRackBar;
 
-    // ── 硬件探测与外部模型扫描 API ─────────────────────────────
+    // ── 硬件探测与外部模型扫描 API + 3 秒轻量实时轮询 ───────────
     let probeTimer = null;
+    let hwPollBusy = false;
     function scheduleProbe() {
         clearTimeout(probeTimer);
         probeTimer = setTimeout(runProbe, 260);
     }
+
+    function updateHardwareUI(hw, plan) {
+        if (!hw || !plan) return;
+        node._bzLastHw = hw;
+        refs.gpuName.textContent = hw.gpu_name || "未检测到 NVIDIA GPU";
+        refs.gpuArch.textContent = `${hw.arch_label || "--"}`;
+        refs.shieldPill.textContent = `安全护盾 -${plan.vram_shield_gb ?? 2.5} GB`;
+
+        const vramCap = Math.max(1, Number(hw.vram_total_gb || 24));
+        const vramFree = Math.max(0, Number(hw.vram_free_gb || 0));
+        const vramUsed = Math.max(0, vramCap - vramFree);
+        const ramCap = Math.max(1, Number(hw.ram_total_gb || 32));
+        const ramFree = Math.max(0, Number(hw.ram_free_gb || 0));
+        const ramUsed = Math.max(0, ramCap - ramFree);
+
+        const effVram = cfg.manual_hw ? Number(cfg.vram_cache_gb || 0) : Number(plan.vram_cache_gb || 0);
+        const effRam = cfg.manual_hw ? Number(cfg.ram_cache_gb || 0) : Number(plan.ram_cache_gb || 0);
+
+        mVram.update(vramUsed / vramCap, `${vramUsed.toFixed(1)}/${vramCap.toFixed(0)}G`);
+        mRam.update(ramUsed / ramCap, `${ramUsed.toFixed(1)}/${ramCap.toFixed(0)}G`);
+
+        const effAttn = cfg.attention_backend === "Auto" ? (plan.attention_backend || "Default") : cfg.attention_backend;
+        node._bzLastAttn = effAttn;
+        const attnScore = effAttn === "SageAttention" ? 0.9 : effAttn === "Sol Sparse" ? 0.85 : effAttn === "Flash H8" ? 0.8 : 0.5;
+        mAttn.update(attnScore, effAttn);
+
+        const diskFree = Number(hw.disk?.free_gb || 0);
+        const diskTotal = Math.max(1, Number(hw.disk?.total_gb || 500));
+        mDisk.update(Math.min(1, diskFree / Math.min(diskTotal, 400)), `${diskFree.toFixed(0)}G空`);
+
+        refs.ioBadge.textContent = `缓存预算: 显${effVram.toFixed(1)}G · 内${effRam.toFixed(1)}G`;
+        refs.hwDetail.textContent = `专家${plan.experts_per_batch} · 分块${plan.token_chunk}`;
+        refs.fitFoot.textContent = `预算: 显存${effVram.toFixed(1)}G · 内存${effRam.toFixed(1)}G · ${plan.experts_per_batch}专家`;
+        if (!node._bzSamplingActive) {
+            refs.vramFoot.textContent = `空闲 ${vramFree.toFixed(1)}/${vramCap.toFixed(0)}G`;
+        }
+
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, "0");
+        const mm = String(now.getMinutes()).padStart(2, "0");
+        const ss = String(now.getSeconds()).padStart(2, "0");
+        if (refs.hwLiveTick) refs.hwLiveTick.textContent = `实时 ${hh}:${mm}:${ss}`;
+
+        if (!cfg.manual_hw) {
+            cfg.vram_cache_gb = plan.vram_cache_gb;
+            cfg.ram_cache_gb = plan.ram_cache_gb;
+            cfg.experts_per_batch = plan.experts_per_batch;
+            cfg.token_chunk = plan.token_chunk;
+            cfg.tile_size = plan.tile_size;
+            cfg.fast_grouped_mm = plan.fast_grouped_mm;
+        }
+    }
+
+    async function refreshHardwareOnly() {
+        if (hwPollBusy || document.visibilityState !== "visible") return;
+        if (!root.isConnected) return;
+        hwPollBusy = true;
+        try {
+            const params = new URLSearchParams({
+                hw_only: "1",
+                extra_dir: cleanDirInput(cfg.extra_dir || ""),
+                strategy: cfg.strategy || "balanced",
+                width: String(cfg.width || 640),
+                height: String(cfg.height || 352),
+                seconds: String(cfg.seconds ?? 5.0),
+                fps: String(cfg.fps || 12.5),
+                batch_size: "1",
+                model: String(cfg.model || ""),
+            });
+            const res = await api.fetchApi(`/bz_magi2/probe?${params.toString()}`, { cache: "no-store" });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data?.ok && data.hw && data.plan) {
+                updateHardwareUI(data.hw, data.plan);
+            }
+        } catch (_) {
+            // 后台轮询静默容错
+        } finally {
+            hwPollBusy = false;
+        }
+    }
+
+    const hwPollTimer = setInterval(refreshHardwareOnly, 3000);
 
     async function runProbe(forcePreferExt = false) {
         try {
@@ -1813,7 +1916,8 @@ function buildStudioUI(node) {
                 height: String(cfg.height || 352),
                 seconds: String(cfg.seconds ?? 5.0),
                 fps: String(cfg.fps || 12.5),
-                batch_size: String(cfg.batch_size || 1),
+                batch_size: "1",
+                model: String(cfg.model || ""),
             });
             const res = await api.fetchApi(`/bz_magi2/probe?${params.toString()}`, { cache: "no-store" });
             if (!res.ok) throw new Error("HTTP " + res.status);
@@ -1825,42 +1929,8 @@ function buildStudioUI(node) {
             const models = data.models || {};
 
             // 更新硬件卡片与 10 格分段胶囊条
-            refs.gpuName.textContent = hw.gpu_name || "未检测到 NVIDIA GPU";
-            refs.gpuArch.textContent = `${hw.arch_label || "--"}`;
-            refs.shieldPill.textContent = `安全护盾 -${plan.vram_shield_gb ?? 2.5} GB`;
-
-            const vramCap = Math.max(1, hw.vram_total_gb || 24);
-            const ramCap = Math.max(1, hw.ram_total_gb || 32);
-            const effVram = cfg.manual_hw ? Number(cfg.vram_cache_gb || 0) : Number(plan.vram_cache_gb || 0);
-            const effRam = cfg.manual_hw ? Number(cfg.ram_cache_gb || 0) : Number(plan.ram_cache_gb || 0);
-
-            mVram.update(effVram / vramCap, `${effVram.toFixed(1)}/${vramCap.toFixed(0)}G`);
-            mRam.update(effRam / ramCap, `${effRam.toFixed(1)}/${ramCap.toFixed(0)}G`);
-
+            updateHardwareUI(hw, plan);
             const attnList = hw.attention?.available || ["Default"];
-            const effAttn = cfg.attention_backend === "Auto" ? (plan.attention_backend || "Default") : cfg.attention_backend;
-            node._bzLastAttn = effAttn;
-            const attnScore = effAttn === "SageAttention" ? 0.9 : effAttn === "Sol Sparse" ? 0.85 : effAttn === "Flash H8" ? 0.8 : 0.5;
-            mAttn.update(attnScore, effAttn);
-
-            const diskFree = hw.disk?.free_gb || 0;
-            const diskTotal = Math.max(1, hw.disk?.total_gb || 500);
-            mDisk.update(Math.min(1, diskFree / Math.min(diskTotal, 400)), `${diskFree.toFixed(0)}G空`);
-
-            refs.ioBadge.textContent = plan.io_badge || "自动流式直读";
-            refs.hwDetail.textContent = `专家${plan.experts_per_batch} · 分块${plan.token_chunk}`;
-            refs.fitFoot.textContent = `预算: 显存${effVram.toFixed(1)}G · 内存${effRam.toFixed(1)}G · ${plan.experts_per_batch}专家`;
-            refs.vramFoot.textContent = `空闲 ${Number(hw.vram_free_gb || 0).toFixed(1)}/${Number(hw.vram_total_gb || 0).toFixed(0)}G`;
-
-            // 未手动覆写时，把推荐值同步进高级框便于用户查看
-            if (!cfg.manual_hw) {
-                cfg.vram_cache_gb = plan.vram_cache_gb;
-                cfg.ram_cache_gb = plan.ram_cache_gb;
-                cfg.experts_per_batch = plan.experts_per_batch;
-                cfg.token_chunk = plan.token_chunk;
-                cfg.tile_size = plan.tile_size;
-                cfg.fast_grouped_mm = plan.fast_grouped_mm;
-            }
 
             // 填充模型下拉清单（若旧工作流残留的 model/lora 不在扫描列表中，或用户刚点了「扫描」且外部目录有效，则自动切到新扫描出的有效项）
             node._bzDefaultLora = models.defaults?.lora || "none";
@@ -1968,6 +2038,7 @@ function buildStudioUI(node) {
         }
 
         if (d.phase === "start") {
+            node._bzSamplingActive = true;
             node._bzCurStep = 0;
             refs.monPhase.className = "bzm-pill bzm-pill-indigo";
             refs.monPhase.textContent = `启动 0/${d.steps || cfg.steps} 步`;
@@ -1991,7 +2062,10 @@ function buildStudioUI(node) {
             updateLayers(d.layer, true);
             renderScheduleSvg(refs.curveSvg, d.steps || cfg.steps, d.step || 0, cfg.video_shift, cfg.audio_shift);
             if (d.vram_cur_gb != null) {
-                refs.vramFoot.textContent = `显存 ${Number(d.vram_cur_gb).toFixed(1)} / 峰值 ${Number(d.vram_peak_gb || d.vram_cur_gb).toFixed(1)} GiB`;
+                const curV = Number(d.vram_cur_gb);
+                const capV = Math.max(1, Number(node._bzLastHw?.vram_total_gb || 24));
+                mVram.update(curV / capV, `${curV.toFixed(1)}/${capV.toFixed(0)}G`);
+                refs.vramFoot.textContent = `显存 ${curV.toFixed(1)} / 峰值 ${Number(d.vram_peak_gb || curV).toFixed(1)} GiB`;
             }
         }
 
@@ -2006,6 +2080,7 @@ function buildStudioUI(node) {
         }
 
         if (d.phase === "done") {
+            node._bzSamplingActive = false;
             node._bzCurStep = Number(d.steps || cfg.steps);
             refs.monPhase.className = "bzm-pill bzm-pill-lime";
             refs.monPhase.textContent = `采样完成 · ${fmtSec(d.elapsed_s)}`;
@@ -2018,23 +2093,28 @@ function buildStudioUI(node) {
     };
 
     const onInterrupt = () => {
+        node._bzSamplingActive = false;
         refs.monPhase.className = "bzm-pill bzm-pill-amber";
         refs.monPhase.textContent = "已中断";
         refs.statusPill.className = "bzm-pill bzm-pill-lime";
         refs.statusText.textContent = "千卡自适应就绪";
     };
 
+    const onRackChange = () => refreshRackBar();
+    window.addEventListener("bz:rack-change", onRackChange);
     api.addEventListener("magi2-live-monitor", onMonitor);
     api.addEventListener("execution_interrupted", onInterrupt);
     api.addEventListener("execution_error", onInterrupt);
 
     node._bzCleanup = () => {
         clearTimeout(probeTimer);
+        clearInterval(hwPollTimer);
         if (node._bzResizeRaf) cancelAnimationFrame(node._bzResizeRaf);
         if (node._bzRo) {
             node._bzRo.disconnect();
             node._bzRo = null;
         }
+        window.removeEventListener("bz:rack-change", onRackChange);
         document.removeEventListener("pointerdown", onDocPointerDown);
         document.removeEventListener("keydown", onDocKeyDown);
         api.removeEventListener("magi2-live-monitor", onMonitor);

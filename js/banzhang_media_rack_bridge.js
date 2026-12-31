@@ -58,18 +58,27 @@ export function readUpstreamRackSlots(node, inputName = "refs") {
         const slot = (curNode.inputs || []).find((x) => x.name === curInputName)
             || (curNode.inputs || []).find((x) => x.type === "H3_REFS");
         if (!slot || slot.link == null) break;
-        const link = graph.links[slot.link];
+        const link = graph.links instanceof Map ? graph.links.get(slot.link) : graph.links[slot.link];
         if (!link) break;
         const up = graph.getNodeById ? graph.getNodeById(link.origin_id) : null;
         if (!up || visited.has(up.id)) break;
         visited.add(up.id);
 
-        // 检查是否是媒体架（拥有 rack_data widget）
-        const rackW = (up.widgets || []).find((w) => w.name === "rack_data");
-        if (rackW && typeof rackW.value === "string" && rackW.value.trim().startsWith("{")) {
+        // 优先读取媒体架实时内存态 up.gmr.st.slots，再回退解析 rack_data widget 字符串
+        let slots = up?.gmr?.st?.slots || null;
+        if (!slots) {
+            const rackW = (up.widgets || []).find((w) => w.name === "rack_data");
+            if (rackW && typeof rackW.value === "string" && rackW.value.trim().startsWith("{")) {
+                try {
+                    const parsed = JSON.parse(rackW.value);
+                    slots = parsed?.slots || null;
+                } catch (_) {
+                    slots = null;
+                }
+            }
+        }
+        if (slots && typeof slots === "object") {
             try {
-                const parsed = JSON.parse(rackW.value);
-                const slots = parsed?.slots || {};
                 const images = [];
                 const videos = [];
                 const audios = [];
@@ -359,6 +368,10 @@ function buildBridgeUI(node) {
     host.className = "bzb-host";
     host.appendChild(root);
 
+    const onRackChange = () => refreshSlots();
+    window.addEventListener("bz:rack-change", onRackChange);
+    node._bzbOnRackChange = onRackChange;
+
     refreshSlots();
     return { host, root, refreshSlots };
 }
@@ -458,6 +471,10 @@ app.registerExtension({
 
         const origRemoved = nodeType.prototype.onRemoved;
         nodeType.prototype.onRemoved = function () {
+            if (this._bzbOnRackChange) {
+                window.removeEventListener("bz:rack-change", this._bzbOnRackChange);
+                this._bzbOnRackChange = null;
+            }
             if (this._bzbRaf) cancelAnimationFrame(this._bzbRaf);
             if (this._bzbRo) {
                 this._bzbRo.disconnect();
