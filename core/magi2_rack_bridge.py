@@ -189,6 +189,14 @@ def resolve_rack_bindings(
             visual_ordered.append(item)
             used_v.add(item["key"])
 
+    # 提示词明确点名的视觉槽位（用于 t2v / a2v 的 auto 模式，未点名时不自动抓取媒体架图片）
+    mentioned_visual = []
+    used_mv = set()
+    for mk in mentions:
+        if mk in visual_by_key and mk not in used_mv:
+            mentioned_visual.append(visual_by_key[mk])
+            used_mv.add(mk)
+
     # 收集候选音频槽位（提示词点名优先，其次独立音频，再其次带音轨视频）
     audio_by_key = {}
     audio_all = []
@@ -233,8 +241,9 @@ def resolve_rack_bindings(
         elif mode == "i2v":
             ref_slot = visual_ordered[1] if len(visual_ordered) >= 2 else None
         else:
-            # t2v / a2v 模式下，若有视觉素材自动作为 R2V 参考图
-            ref_slot = visual_ordered[0] if visual_ordered else None
+            # t2v / a2v 模式下只绑定提示词明确 @图片N/@视频N 点名的素材，绝不把媒体架上
+            # 未被引用的第一张图片擅自当参考图（否则会误触发 R2V 并拖慢文本编码）。
+            ref_slot = mentioned_visual[0] if mentioned_visual else None
     else:
         ref_slot = _find_slot(parsed, ref_sel)
 
