@@ -1,7 +1,7 @@
 {
   "id": "047c5478-b0cb-437e-b0a2-138faa96d6fe",
   "revision": 0,
-  "last_node_id": 5,
+  "last_node_id": 6,
   "last_link_id": 11,
   "nodes": [
     {
@@ -12,31 +12,31 @@
         614.1614978253565
       ],
       "size": [
-        740,
-        1038
+        959.0100000000002,
+        1085
       ],
       "flags": {},
       "order": 2,
       "mode": 0,
       "properties": {
         "Node name for S&R": "BanZhang_MAGI2Studio",
-        "_bz_w": 740,
+        "_bz_w": 959.0100000000002,
         "bz_magi2_cfg": {
           "mode": "t2v",
           "prompt": "雨夜霓虹街头的赛博朋克咖啡馆，镜头缓缓推进，温暖灯光倒映在湿润地面，伴随细雨声与轻柔爵士钢琴。",
           "aspect": "16:9",
-          "width": 640,
-          "height": 352,
-          "seconds": 3,
+          "width": 736,
+          "height": 416,
+          "seconds": 15,
           "fps_mode": "12.5",
           "fps": 12.5,
-          "speed_preset": "custom",
-          "steps": 4,
+          "speed_preset": "fast6",
+          "steps": 6,
           "seed": -1,
-          "strategy": "aggressive",
+          "strategy": "balanced",
           "extra_dir": "",
-          "model": "",
-          "lora": "auto",
+          "model": "entropack_perexpert_2.2b_sharded",
+          "lora": "magi2_dmd2_v4_4-6step_WIP_g0120.safetensors",
           "lora_strength": 1,
           "skip_layers": "auto",
           "text_encoder": "auto",
@@ -46,12 +46,13 @@
           "audio_stats": "auto",
           "manual_hw": false,
           "vram_preset": "Manual",
-          "vram_cache_gb": 14.5,
-          "ram_cache_gb": 10.8,
+          "vram_cache_gb": 1.2,
+          "ram_cache_gb": 0,
           "experts_per_batch": 128,
           "token_chunk": 2048,
-          "tile_size": 512,
+          "tile_size": 0,
           "attention_backend": "Auto",
+          "entropack_compute": "Auto",
           "sampler_name": "euler",
           "scheduler": "magi2_shifted",
           "speed_mode": "Exact",
@@ -64,11 +65,19 @@
           "fast_grouped_mm": true,
           "save_resume_checkpoint": false,
           "batch_size": 1,
+          "spark_keep_percent": 30,
+          "grow": "Off",
+          "refiner_enable": true,
+          "refiner_model": "magi2_refiner/magi2_refiner_int8_convrot.safetensors",
+          "refiner_lora": "magi2_refiner_distill_1step_lora.safetensors",
+          "refiner_size": "Trained size (about 2.1x)",
+          "refiner_noise": 220,
           "rack_first_frame_slot": "auto",
           "rack_ref_image_slot": "auto",
           "rack_guide_audio_slot": "auto",
           "rack_strip_tags": true
-        }
+        },
+        "bzMagi2Theme": "dark"
       },
       "inputs": [
         {
@@ -139,23 +148,23 @@
       ],
       "widgets_values": [
         "",
-        "{\"mode\":\"t2v\",\"prompt\":\"雨夜霓虹街头的赛博朋克咖啡馆，镜头缓缓推进，温暖灯光倒映在湿润地面，伴随细雨声与轻柔爵士钢琴。\",\"aspect\":\"16:9\",\"width\":640,\"height\":352,\"seconds\":3,\"fps_mode\":\"12.5\",\"fps\":12.5,\"speed_preset\":\"custom\",\"steps\":4,\"seed\":-1,\"strategy\":\"aggressive\",\"extra_dir\":\"\",\"model\":\"\",\"lora\":\"auto\",\"lora_strength\":1,\"skip_layers\":\"auto\",\"text_encoder\":\"auto\",\"video_decoder\":\"auto\",\"audio_decoder\":\"auto\",\"i2v_vae\":\"auto\",\"audio_stats\":\"auto\",\"manual_hw\":false,\"vram_preset\":\"Manual\",\"vram_cache_gb\":14.5,\"ram_cache_gb\":10.8,\"experts_per_batch\":128,\"token_chunk\":2048,\"tile_size\":512,\"attention_backend\":\"Auto\",\"sampler_name\":\"euler\",\"scheduler\":\"magi2_shifted\",\"speed_mode\":\"Exact\",\"top_k\":8,\"video_shift\":7,\"audio_shift\":3,\"preview_step\":1,\"direct_io\":true,\"prefetch\":true,\"fast_grouped_mm\":true,\"save_resume_checkpoint\":false,\"batch_size\":1,\"rack_first_frame_slot\":\"auto\",\"rack_ref_image_slot\":\"auto\",\"rack_guide_audio_slot\":\"auto\",\"rack_strip_tags\":true}"
+        "{\"mode\":\"t2v\",\"prompt\":\"雨夜霓虹街头的赛博朋克咖啡馆，镜头缓缓推进，温暖灯光倒映在湿润地面，伴随细雨声与轻柔爵士钢琴。\",\"aspect\":\"16:9\",\"width\":736,\"height\":416,\"seconds\":15,\"fps_mode\":\"12.5\",\"fps\":12.5,\"speed_preset\":\"fast6\",\"steps\":6,\"seed\":-1,\"strategy\":\"balanced\",\"extra_dir\":\"\",\"model\":\"entropack_perexpert_2.2b_sharded\",\"lora\":\"magi2_dmd2_v4_4-6step_WIP_g0120.safetensors\",\"lora_strength\":1,\"skip_layers\":\"auto\",\"text_encoder\":\"auto\",\"video_decoder\":\"auto\",\"audio_decoder\":\"auto\",\"i2v_vae\":\"auto\",\"audio_stats\":\"auto\",\"manual_hw\":false,\"vram_preset\":\"Manual\",\"vram_cache_gb\":0,\"ram_cache_gb\":0,\"experts_per_batch\":16,\"token_chunk\":512,\"tile_size\":0,\"attention_backend\":\"Auto\",\"entropack_compute\":\"Auto\",\"sampler_name\":\"euler\",\"scheduler\":\"magi2_shifted\",\"speed_mode\":\"Exact\",\"top_k\":8,\"video_shift\":7,\"audio_shift\":3,\"preview_step\":1,\"direct_io\":true,\"prefetch\":true,\"fast_grouped_mm\":true,\"save_resume_checkpoint\":false,\"batch_size\":1,\"spark_keep_percent\":30,\"grow\":\"Off\",\"refiner_enable\":true,\"refiner_model\":\"magi2_refiner/magi2_refiner_int8_convrot.safetensors\",\"refiner_lora\":\"magi2_refiner_distill_1step_lora.safetensors\",\"refiner_size\":\"Trained size (about 2.1x)\",\"refiner_noise\":220,\"rack_first_frame_slot\":\"auto\",\"rack_ref_image_slot\":\"auto\",\"rack_guide_audio_slot\":\"auto\",\"rack_strip_tags\":true}"
       ],
       "widgets_values_named": {
         "magi2_studio_panel": "",
-        "config_json": "{\"mode\":\"t2v\",\"prompt\":\"雨夜霓虹街头的赛博朋克咖啡馆，镜头缓缓推进，温暖灯光倒映在湿润地面，伴随细雨声与轻柔爵士钢琴。\",\"aspect\":\"16:9\",\"width\":640,\"height\":352,\"seconds\":3,\"fps_mode\":\"12.5\",\"fps\":12.5,\"speed_preset\":\"custom\",\"steps\":4,\"seed\":-1,\"strategy\":\"aggressive\",\"extra_dir\":\"\",\"model\":\"\",\"lora\":\"auto\",\"lora_strength\":1,\"skip_layers\":\"auto\",\"text_encoder\":\"auto\",\"video_decoder\":\"auto\",\"audio_decoder\":\"auto\",\"i2v_vae\":\"auto\",\"audio_stats\":\"auto\",\"manual_hw\":false,\"vram_preset\":\"Manual\",\"vram_cache_gb\":14.5,\"ram_cache_gb\":10.8,\"experts_per_batch\":128,\"token_chunk\":2048,\"tile_size\":512,\"attention_backend\":\"Auto\",\"sampler_name\":\"euler\",\"scheduler\":\"magi2_shifted\",\"speed_mode\":\"Exact\",\"top_k\":8,\"video_shift\":7,\"audio_shift\":3,\"preview_step\":1,\"direct_io\":true,\"prefetch\":true,\"fast_grouped_mm\":true,\"save_resume_checkpoint\":false,\"batch_size\":1,\"rack_first_frame_slot\":\"auto\",\"rack_ref_image_slot\":\"auto\",\"rack_guide_audio_slot\":\"auto\",\"rack_strip_tags\":true}"
+        "config_json": "{\"mode\":\"t2v\",\"prompt\":\"雨夜霓虹街头的赛博朋克咖啡馆，镜头缓缓推进，温暖灯光倒映在湿润地面，伴随细雨声与轻柔爵士钢琴。\",\"aspect\":\"16:9\",\"width\":736,\"height\":416,\"seconds\":15,\"fps_mode\":\"12.5\",\"fps\":12.5,\"speed_preset\":\"fast6\",\"steps\":6,\"seed\":-1,\"strategy\":\"balanced\",\"extra_dir\":\"\",\"model\":\"entropack_perexpert_2.2b_sharded\",\"lora\":\"magi2_dmd2_v4_4-6step_WIP_g0120.safetensors\",\"lora_strength\":1,\"skip_layers\":\"auto\",\"text_encoder\":\"auto\",\"video_decoder\":\"auto\",\"audio_decoder\":\"auto\",\"i2v_vae\":\"auto\",\"audio_stats\":\"auto\",\"manual_hw\":false,\"vram_preset\":\"Manual\",\"vram_cache_gb\":0,\"ram_cache_gb\":0,\"experts_per_batch\":16,\"token_chunk\":512,\"tile_size\":0,\"attention_backend\":\"Auto\",\"entropack_compute\":\"Auto\",\"sampler_name\":\"euler\",\"scheduler\":\"magi2_shifted\",\"speed_mode\":\"Exact\",\"top_k\":8,\"video_shift\":7,\"audio_shift\":3,\"preview_step\":1,\"direct_io\":true,\"prefetch\":true,\"fast_grouped_mm\":true,\"save_resume_checkpoint\":false,\"batch_size\":1,\"spark_keep_percent\":30,\"grow\":\"Off\",\"refiner_enable\":true,\"refiner_model\":\"magi2_refiner/magi2_refiner_int8_convrot.safetensors\",\"refiner_lora\":\"magi2_refiner_distill_1step_lora.safetensors\",\"refiner_size\":\"Trained size (about 2.1x)\",\"refiner_noise\":220,\"rack_first_frame_slot\":\"auto\",\"rack_ref_image_slot\":\"auto\",\"rack_guide_audio_slot\":\"auto\",\"rack_strip_tags\":true}"
       }
     },
     {
       "id": 2,
       "type": "banzhangVideoCombine",
       "pos": [
-        3768.072452924291,
+        4023.3824529242906,
         614.1614978253565
       ],
       "size": [
         989.2608651676173,
-        974
+        708
       ],
       "flags": {
         "disabled": false
@@ -167,8 +176,8 @@
         "bz_node_w": 989,
         "bz_info_fields": 10,
         "bz_video_only": false,
-        "bz_painter_fps": 12.5,
-        "bz_painter_frames": 41,
+        "bz_painter_fps": 25,
+        "bz_painter_frames": 650,
         "bz_preview_tune": {
           "exp": 0,
           "con": 0,
@@ -233,7 +242,7 @@
         }
       ],
       "widgets_values": [
-        12.5,
+        25,
         "MP4 (H264/通用)",
         "一采",
         true,
@@ -243,7 +252,7 @@
         ""
       ],
       "widgets_values_named": {
-        "⏱️ 帧率": 12.5,
+        "⏱️ 帧率": 25,
         "📼 视频格式": "MP4 (H264/通用)",
         "🏷️ 文件前缀": "一采",
         "💾 保存元数据": true,
@@ -294,11 +303,11 @@
         }
       ],
       "widgets_values": [
-        "{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0,\"segs\":{\"clip_0001\":{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0}},\"cur\":\"clip_0001\",\"ref_audio_seconds\":5,\"shared\":false,\"project_key\":\"uid:ea87645d3a34459caefd7b06ca452032\",\"chain\":{\"name\":\"\",\"clip\":\"clip_0001\"}}",
+        "{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0,\"segs\":{\"clip_0001\":{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0}},\"cur\":\"clip_0001\",\"ref_audio_seconds\":5,\"shared\":false,\"chain\":{\"name\":\"\",\"clip\":\"clip_0001\"}}",
         ""
       ],
       "widgets_values_named": {
-        "rack_data": "{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0,\"segs\":{\"clip_0001\":{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0}},\"cur\":\"clip_0001\",\"ref_audio_seconds\":5,\"shared\":false,\"project_key\":\"uid:ea87645d3a34459caefd7b06ca452032\",\"chain\":{\"name\":\"\",\"clip\":\"clip_0001\"}}",
+        "rack_data": "{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0,\"segs\":{\"clip_0001\":{\"slots\":{\"images\":[],\"videos\":[],\"audios\":[]},\"fps\":0,\"audio_out\":0}},\"cur\":\"clip_0001\",\"ref_audio_seconds\":5,\"shared\":false,\"chain\":{\"name\":\"\",\"clip\":\"clip_0001\"}}",
         "gmr_ui": ""
       }
     },
@@ -352,11 +361,11 @@
         }
       ],
       "widgets_values": [
-        "{\"chain\":{\"name\":\"未命名工程 20\",\"clip\":\"clip_0001\",\"shot\":\"nzjlz3g\"},\"global\":\"\",\"segs\":{\"clip_0001\":\"\"},\"alias\":false,\"presets\":[\"镜头缓慢推进，主体保持在画面中央\",\"手持感轻微晃动，环境光偏冷\",\"固定机位，人物从画面左侧入画\"],\"rewrite_system\":\"\",\"rewrite_model\":\"\"}",
+        "{\"chain\":{\"name\":\"未命名工程 42\",\"clip\":\"clip_0001\",\"shot\":\"6n5kiru\"},\"global\":\"\",\"segs\":{\"clip_0001\":\"\"},\"alias\":false,\"presets\":[\"镜头缓慢推进，主体保持在画面中央\",\"手持感轻微晃动，环境光偏冷\",\"固定机位，人物从画面左侧入画\"],\"rewrite_system\":\"\",\"rewrite_model\":\"\"}",
         ""
       ],
       "widgets_values_named": {
-        "desk_data": "{\"chain\":{\"name\":\"未命名工程 20\",\"clip\":\"clip_0001\",\"shot\":\"nzjlz3g\"},\"global\":\"\",\"segs\":{\"clip_0001\":\"\"},\"alias\":false,\"presets\":[\"镜头缓慢推进，主体保持在画面中央\",\"手持感轻微晃动，环境光偏冷\",\"固定机位，人物从画面左侧入画\"],\"rewrite_system\":\"\",\"rewrite_model\":\"\"}",
+        "desk_data": "{\"chain\":{\"name\":\"未命名工程 42\",\"clip\":\"clip_0001\",\"shot\":\"6n5kiru\"},\"global\":\"\",\"segs\":{\"clip_0001\":\"\"},\"alias\":false,\"presets\":[\"镜头缓慢推进，主体保持在画面中央\",\"手持感轻微晃动，环境光偏冷\",\"固定机位，人物从画面左侧入画\"],\"rewrite_system\":\"\",\"rewrite_model\":\"\"}",
         "desk_ui": ""
       }
     }
@@ -407,10 +416,10 @@
   "config": {},
   "extra": {
     "ds": {
-      "scale": 0.7513148009015777,
+      "scale": 0.8264462809917354,
       "offset": [
-        -1079.5165984327757,
-        -256.6581259245316
+        -985.8378355347846,
+        -335.968134722276
       ]
     },
     "frontendVersion": "1.61.17"
