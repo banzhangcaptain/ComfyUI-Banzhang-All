@@ -666,8 +666,9 @@ const DEFAULT_CFG = {
 function fmtSec(s) {
     if (s == null || !isFinite(s) || s < 0) return "--";
     if (s < 60) return `${s.toFixed(1)}s`;
-    const m = Math.floor(s / 60);
-    const rem = Math.round(s % 60);
+    const total = Math.round(s);
+    const m = Math.floor(total / 60);
+    const rem = total % 60;
     return `${m}分${rem}秒`;
 }
 
@@ -1499,8 +1500,8 @@ function buildStudioUI(node) {
                     <div class="bzm-field"><label>步间速度模式 (speed_mode)</label>
                         <select class="bzm-select" data-ref="speedModeSel">
                             <option value="Exact">Exact (官方默认全算)</option>
-                            <option value="Step Cache Conservative (EntroPack)">残差跳步 · 保守保真 (EntroPack, 8/16步免LoRA, 省~25%)</option>
-                            <option value="Step Cache Fast (EntroPack)">残差跳步 · 均衡提速 (EntroPack, 8/16步免LoRA, 省~37%)</option>
+                            <option value="Step Cache Conservative (EntroPack)">残差跳步 · 保守保真 (EntroPack, 前段低σ跳步, 8步省~12%/16步省~25%)</option>
+                            <option value="Step Cache Fast (EntroPack)">残差跳步 · 均衡提速 (EntroPack, 前段低σ跳步, 8步省~25%/16步省~37%)</option>
                             <option value="mHC Cache (EntroPack, experimental)">mHC Cache (EntroPack 实验加速)</option>
                             <option value="Balanced (1.5x)">Balanced (1.5x, 非EntroPack)</option>
                             <option value="Fast (1.5x)">Fast (1.5x, 非EntroPack)</option>
@@ -2486,7 +2487,69 @@ function buildStudioUI(node) {
         }
     };
 
-    // ── 接入官方实时事件（40层进度 / 调度曲线 / 显存 / Live Preview）──
+    // ── 接入官方实时事件（全流程预计剩余 + 40层进度 + 调度曲线 / Live Preview）──
+    const stopEtaTimer = () => {
+        if (node._bzEtaTimer) {
+            clearInterval(node._bzEtaTimer);
+            node._bzEtaTimer = null;
+        }
+    };
+
+    const renderEtaMeta = (overrideText = null) => {
+        if (overrideText != null) {
+            refs.monMeta.textContent = overrideText;
+            return;
+        }
+        const st = node._bzEtaState;
+        if (!st) return;
+        const dt = Math.max(0, (Date.now() - st.ts) / 1000);
+        const elapsed = st.elapsed + dt;
+        if (st.eta != null && isFinite(st.eta)) {
+            const rem = Math.max(1.0, st.eta - dt);
+            const approx = st.isEst ? "约 " : "";
+            const estTag = st.isEst ? " (首轮估算)" : "";
+            refs.monMeta.textContent = `已耗时 ${fmtSec(elapsed)} · 整片剩余 ${approx}${fmtSec(rem)}${estTag}`;
+        } else {
+            const hint = st.waitHint || "正在测速…";
+            refs.monMeta.textContent = `已耗时 ${fmtSec(elapsed)} · ${hint}`;
+        }
+    };
+
+    const setEtaState = (elapsedVal, etaVal, isEst, breakdown = "", waitHint = "") => {
+        node._bzEtaState = {
+            ts: Date.now(),
+            elapsed: Math.max(0, Number(elapsedVal || 0)),
+            eta: (etaVal != null && isFinite(Number(etaVal))) ? Math.max(0, Number(etaVal)) : null,
+            isEst: Boolean(isEst),
+            waitHint: waitHint || "",
+        };
+        if (breakdown) {
+            refs.monMeta.title = `整片预计构成：${breakdown}`;
+        } else {
+            refs.monMeta.title = "";
+        }
+        renderEtaMeta();
+        if (node._bzRunActive && !node._bzEtaTimer) {
+            node._bzEtaTimer = setInterval(() => {
+                if (!node._bzRunActive) {
+                    stopEtaTimer();
+                    return;
+                }
+                renderEtaMeta();
+            }, 1000);
+        }
+    };
+
+    const STAGE_LABELS = {
+        prepare: "准备中",
+        encode_ref: "参考编码",
+        encode_text: "文本编码",
+        latent: "潜空间准备",
+        refiner_text: "精修编码",
+        refiner: "精修放大",
+        decode: "音画解码",
+    };
+
     const onMonitor = (ev) => {
         const d = ev?.detail;
         if (!d || String(d.node) !== String(node.id)) return;
@@ -2496,12 +2559,55 @@ function buildStudioUI(node) {
             node.setDirtyCanvas(true, true);
         }
 
+        const isStudio = Boolean(d.is_studio);
+        const elapsedDisp = (isStudio && d.elapsed_total_s != null) ? d.elapsed_total_s : d.elapsed_s;
+        const etaDisp = (isStudio && d.eta_total_s !== undefined) ? d.eta_total_s : d.eta_s;
+
+        if (d.phase === "stage") {
+            const st = String(d.stage || "prepare");
+            node._bzRunActive = true;
+            node._bzSamplingActive = (st === "refiner");
+            refs.monPhase.className = "bzm-pill bzm-pill-indigo";
+            if (st === "refiner" && d.layer != null) {
+                const tilePrefix = Number(d.tiles || 1) > 1 ? ` ${d.tile}/${d.tiles}块` : "";
+                refs.monPhase.textContent = `精修${tilePrefix} · L${d.layer}/40`;
+                updateLayers(d.layer, true);
+            } else {
+                refs.monPhase.textContent = STAGE_LABELS[st] || d.label || "处理中";
+                if (st === "prepare" || st === "encode_ref" || st === "encode_text" || st === "latent") {
+                    updateLayers(0, false);
+                } else if (st === "decode") {
+                    updateLayers(40, false);
+                }
+            }
+            if (d.vram_cur_gb != null) {
+                const curV = Number(d.vram_cur_gb);
+                const capV = Math.max(1, Number(node._bzLastHw?.vram_total_gb || 24));
+                mVram.update(curV / capV, `${curV.toFixed(1)}/${capV.toFixed(0)}G`);
+            }
+            setEtaState(
+                elapsedDisp,
+                etaDisp,
+                d.eta_is_est,
+                d.breakdown || "",
+                st === "encode_text" ? "文本编码中，进入采样后精确计算整片剩余" : "整片剩余待测速"
+            );
+            return;
+        }
+
         if (d.phase === "start") {
+            node._bzRunActive = true;
             node._bzSamplingActive = true;
             node._bzCurStep = 0;
             refs.monPhase.className = "bzm-pill bzm-pill-indigo";
             refs.monPhase.textContent = `启动 0/${d.steps || cfg.steps} 步`;
-            refs.monMeta.textContent = `${d.speed_mode || cfg.speed_mode} · 准备去噪…`;
+            setEtaState(
+                elapsedDisp,
+                etaDisp,
+                d.eta_is_est,
+                d.breakdown || "",
+                `${d.speed_mode || cfg.speed_mode} · 准备去噪…`
+            );
             if (!node._bzFilmUrl && refs.filmEmptyTxt) {
                 refs.filmEmptyTxt.textContent = "正在去噪 · 等待首帧预览…";
             }
@@ -2511,10 +2617,18 @@ function buildStudioUI(node) {
 
         if (d.phase === "running") {
             const prevStep = node._bzCurStep || 0;
+            node._bzRunActive = true;
+            node._bzSamplingActive = true;
             node._bzCurStep = Number(d.step || 0);
             refs.monPhase.className = "bzm-pill bzm-pill-indigo";
             refs.monPhase.textContent = `第 ${d.step}/${d.steps} 步 · L${d.layer}/40`;
-            refs.monMeta.textContent = `已耗时 ${fmtSec(d.elapsed_s)} · 预计剩余 ${fmtSec(d.eta_s)}`;
+            setEtaState(
+                elapsedDisp,
+                etaDisp,
+                d.eta_is_est,
+                d.breakdown || "",
+                "整片剩余测速中…"
+            );
             updateLayers(d.layer, true);
             if (node._bzCurStep !== prevStep || Number(d.layer || 0) % 10 === 0) {
                 fetchExpertRadar(false);
@@ -2538,17 +2652,53 @@ function buildStudioUI(node) {
         if (d.phase === "done") {
             node._bzSamplingActive = false;
             node._bzCurStep = Number(d.steps || cfg.steps);
-            refs.monPhase.className = "bzm-pill bzm-pill-lime";
-            refs.monPhase.textContent = `采样完成 · ${fmtSec(d.elapsed_s)}`;
-            refs.monMeta.textContent = `已完成 ${d.steps || cfg.steps} 步去噪，正在音画解码…`;
+            if (isStudio) {
+                node._bzRunActive = true;
+                refs.monPhase.className = "bzm-pill bzm-pill-indigo";
+                refs.monPhase.textContent = d.refiner_enabled ? "采样完成 · 待精修" : "采样完成 · 待解码";
+                setEtaState(
+                    elapsedDisp,
+                    etaDisp,
+                    d.eta_is_est,
+                    d.breakdown || "",
+                    d.refiner_enabled ? "即将进入精修与音画解码…" : "正在音画解码…"
+                );
+            } else {
+                node._bzRunActive = false;
+                stopEtaTimer();
+                refs.monPhase.className = "bzm-pill bzm-pill-lime";
+                refs.monPhase.textContent = `采样完成 · ${fmtSec(d.elapsed_s)}`;
+                renderEtaMeta(`已完成 ${d.steps || cfg.steps} 步去噪，正在音画解码…`);
+            }
             updateLayers(40, false);
             fetchExpertRadar(true);
             setTimeout(() => fetchExpertRadar(true), 800);
         }
+
+        if (d.phase === "complete") {
+            node._bzRunActive = false;
+            node._bzSamplingActive = false;
+            stopEtaTimer();
+            const sd = d.stage_durations || {};
+            const totalS = sd.total_s != null ? sd.total_s : elapsedDisp;
+            refs.monPhase.className = "bzm-pill bzm-pill-lime";
+            refs.monPhase.textContent = `整片完成 · ${fmtSec(totalS)}`;
+            const segs = [];
+            if (Number(sd.encode_s || 0) > 0.5) segs.push(`编码 ${fmtSec(sd.encode_s)}`);
+            if (Number(sd.sampling_s || 0) > 0.5) segs.push(`采样 ${fmtSec(sd.sampling_s)}`);
+            if (Number(sd.refiner_s || 0) > 0.5) segs.push(`精修 ${fmtSec(sd.refiner_s)}`);
+            if (Number(sd.decode_s || 0) > 0.5) segs.push(`解码 ${fmtSec(sd.decode_s)}`);
+            renderEtaMeta(segs.length ? segs.join(" · ") : `全流程总耗时 ${fmtSec(totalS)}`);
+            refs.monMeta.title = segs.length ? `本次真实耗时：${segs.join(" + ")}` : "";
+            updateLayers(40, false);
+            fetchExpertRadar(true);
+        }
     };
 
     const onInterrupt = () => {
+        node._bzRunActive = false;
         node._bzSamplingActive = false;
+        stopEtaTimer();
         refs.monPhase.className = "bzm-pill bzm-pill-amber";
         refs.monPhase.textContent = "已中断";
     };
@@ -2562,6 +2712,7 @@ function buildStudioUI(node) {
     node._bzCleanup = () => {
         clearTimeout(probeTimer);
         clearInterval(hwPollTimer);
+        stopEtaTimer();
         if (node._bzResizeRaf) cancelAnimationFrame(node._bzResizeRaf);
         if (node._bzRo) {
             node._bzRo.disconnect();

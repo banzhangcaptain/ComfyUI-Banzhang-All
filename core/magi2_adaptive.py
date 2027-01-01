@@ -1208,7 +1208,7 @@ def scan_all_models(extra_dir=""):
         "refiner_lora": ext["refiner_loras"][0]["value"] if ext["refiner_loras"] else "",
     }
 
-    # 选出最合理的默认值（外部目录有效且有模型时优先从外部目录挑；主模型优先 entropack > qtip_2bit，LoRA 优先 dmd2 v4 > v3）
+    # 选出最合理的默认值（外部目录有效且有模型时优先从外部目录挑；主模型优先 entropack > qtip_2bit，LoRA 优先官方推荐的 dmd2 v3 g0042；v4 仅保留手动可选）
     model_pool = ext["models"] if (result["extra_dir_valid"] and ext["models"]) else result["models"]
     if model_pool:
         picked = model_pool[0]["value"]
@@ -1221,17 +1221,12 @@ def scan_all_models(extra_dir=""):
 
     lora_pool = ext["loras"] if (result["extra_dir_valid"] and ext["loras"]) else result["loras"]
     best_lora = "none"
-    for lr in lora_pool:
-        low = lr["label"].lower()
-        if "dmd2_v4" in low or ("dmd2" in low and "v4" in low):
-            best_lora = lr["value"]
+    # 默认优先级：v3 g0042（官方推荐版）> 任意 v3 > v4（实验，仅作回退）> 其他 dmd2。
+    for keys in (("dmd2_v3", "g0042"), ("dmd2_v3",), ("dmd2_v4",), ("dmd2",)):
+        hit = next((lr["value"] for lr in lora_pool if all(k in lr["label"].lower() for k in keys)), "")
+        if hit:
+            best_lora = hit
             break
-    if best_lora == "none":
-        for lr in lora_pool:
-            low = lr["label"].lower()
-            if "dmd2" in low:
-                best_lora = lr["value"]
-                break
     result["defaults"]["lora"] = best_lora
 
     return result

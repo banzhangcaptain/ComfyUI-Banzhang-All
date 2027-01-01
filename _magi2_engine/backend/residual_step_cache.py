@@ -19,45 +19,35 @@ VALID_MODES = (MODE_CONSERVATIVE, MODE_FAST)
 
 
 def build_skip_steps(total_steps: int, mode: str) -> frozenset[int]:
-    """返回 0-indexed 的跳步集合。保证首尾关键步始终实算，且 Conservative 绝不连跳。"""
+    """返回 0-indexed 的跳步集合。按 magi2_shifted 真实 Δσ 分布仅跳过前段低 σ 步，
+    保证第 1 步纯噪基准及后段全部高 Δσ 细节步始终实算（8 步绝不连跳、绝不碰第 5～8 步）。"""
     n = int(total_steps)
     if n < 8:
         return frozenset()
 
     if mode == MODE_CONSERVATIVE:
         if n == 8:
-            # 1-indexed: 跳过第 4、6 步（实算 6/8，省 25%，不连跳）
-            return frozenset((3, 5))
-        if n < 16:
-            # 保持前 3 步与最后 2 步实算，中间隔步跳过（max_skip=1）
-            return frozenset(range(3, n - 2, 2))
-        # 16 步及以上：保持前 6 步与最后 3 步实算，中间隔步跳过
-        # 16 步时为 {6, 8, 10, 12}（1-indexed: 7, 9, 11, 13，实算 12/16）
-        return frozenset(range(6, n - 3, 2))
+            # 1-indexed: 仅跳过第 2 步（Δσ≈0.014，实算 7/8，省 ~12.5%，保住全部中后段细节步）
+            return frozenset((1,))
+        # 9 步及以上：保住第 1 步与整个后半程细节步，前半程严格隔步跳过（max_skip=1）
+        # 12 步 -> {1, 3, 5}（省 25%，Δσ 合计 7.4%）；16 步 -> {1, 3, 5, 7}（省 25%，Δσ 合计 6.9%）
+        return frozenset(range(1, n // 2, 2))
 
     if mode == MODE_FAST:
         if n == 8:
-            # 1-indexed: 跳过第 3、5、6 步（实算 5/8，省 37.5%，max_skip=2）
-            return frozenset((2, 4, 5))
-        if n < 16:
-            # 保持前 3 步与最后 2 步实算，按「跳 2 算 1」调度（max_skip=2）
-            skips = []
-            i = 3
-            while i < n - 2:
-                skips.append(i)
-                if i + 1 < n - 2:
-                    skips.append(i + 1)
-                i += 3
-            return frozenset(skips)
-        # 16 步及以上：保持前 6 步与最后 2 步实算，按「跳 2 算 1」调度（max_skip=2）
-        # 16 步时为 {6, 7, 9, 10, 12, 13}（1-indexed: 7, 8, 10, 11, 13, 14，实算 10/16）
-        skips = []
-        i = 6
-        while i < n - 2:
-            skips.append(i)
-            if i + 1 < n - 2:
-                skips.append(i + 1)
-            i += 3
+            # 1-indexed: 跳过第 2、4 步（Δσ 合计≈0.084，实算 6/8，省 ~25%，不连跳、不碰第 5～8 步）
+            return frozenset((1, 3))
+        # 9～11 步：不连跳，保住后半程
+        if n < 12:
+            return frozenset(range(1, max(4, n - max(5, round(n * 0.32))), 2))
+        # 12 步及以上：仅在前段极低 Δσ 处（第 2、3 步）连跳一次，随后隔步跳并保住后 ~35% 细节步全算
+        # 12 步 -> {1, 2, 4, 6}（省 33%，Δσ 合计 12.1%）；16 步 -> {1, 2, 4, 6, 8, 10}（省 37.5%，Δσ 合计 17.6%）
+        limit = max(4, n - max(5, round(n * 0.32)))
+        skips = [1, 2]
+        cur = 4
+        while cur < limit:
+            skips.append(cur)
+            cur += 2
         return frozenset(skips)
 
     return frozenset()

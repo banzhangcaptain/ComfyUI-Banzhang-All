@@ -10,10 +10,12 @@
 """
 
 import gc
+import importlib
 import json
 import os
 import random
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -430,6 +432,431 @@ def _merge_config(raw_json):
     return cfg
 
 
+_STAGE_TIMES_LOCK = threading.Lock()
+_STAGE_TIMES_KEEP = 30
+
+
+def _stage_times_file() -> Path:
+    try:
+        import folder_paths  # type: ignore
+
+        return Path(folder_paths.get_user_directory()) / "magi2_stage_times.json"
+    except Exception:
+        return Path.home() / ".cache" / "magi2_stage_times.json"
+
+
+def _load_stage_times() -> dict:
+    try:
+        data = json.loads(_stage_times_file().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_stage_times_entries(entries: list) -> None:
+    if not entries:
+        return
+    try:
+        with _STAGE_TIMES_LOCK:
+            data = _load_stage_times()
+            for bucket, row in entries:
+                cur = data.get(bucket)
+                if not isinstance(cur, list):
+                    cur = []
+                cur.append(row)
+                data[bucket] = cur[-_STAGE_TIMES_KEEP:]
+            path = _stage_times_file()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(path)
+    except OSError:
+        pass
+
+
+def _calc_latent_frames(seconds: float, fps: float) -> int:
+    if seconds <= 0:
+        return 1
+    return max(1, -(-(round(seconds * fps) - 1) // 4) + 1)
+
+
+def _median_recent(rows: list, key: str = "sec", take: int = 3):
+    vals = []
+    for r in reversed(rows):
+        if isinstance(r, dict):
+            v = r.get(key)
+            if isinstance(v, (int, float)) and v > 0:
+                vals.append(float(v))
+                if len(vals) >= take:
+                    break
+    if not vals:
+        return None
+    vals.sort()
+    mid = len(vals) // 2
+    return vals[mid] if (len(vals) % 2 == 1) else (vals[mid - 1] + vals[mid]) / 2.0
+
+
+def _scaled_nearest_sec(rows: list, work: float, work_key: str, min_sec: float = 1.0):
+    cands = [
+        r for r in rows
+        if isinstance(r, dict)
+        and isinstance(r.get("sec"), (int, float))
+        and r["sec"] > 0
+        and isinstance(r.get(work_key), (int, float))
+        and r[work_key] > 0
+    ]
+    if not cands or work <= 0:
+        return None
+    near = min(reversed(cands), key=lambda r: abs(1.0 - float(r[work_key]) / work))
+    ratio = work / float(near[work_key])
+    ratio = max(0.25, min(4.0, ratio))
+    return max(min_sec, float(near["sec"]) * ratio)
+
+
+class _FullRunTracker:
+    """跟踪整条视频生成（编码 / 采样 / 精修 / 解码）的真实耗时与全流程预计剩余时间。"""
+
+    def __init__(
+        self,
+        unique_id,
+        monitor_mod,
+        t0: float,
+        width: int,
+        height: int,
+        seconds: float,
+        fps: float,
+        steps: int,
+        speed_mode: str,
+        model_name: str,
+        refiner_enable: bool,
+        has_ref: bool,
+        refiner_size_mode: str = "Trained size (about 2.1x)",
+        refiner_mod=None,
+        times_mod=None,
+    ):
+        self.unique_id = unique_id
+        self.monitor_mod = monitor_mod
+        self.t0 = float(t0)
+        self.width = int(width)
+        self.height = int(height)
+        self.seconds = float(seconds)
+        self.fps = float(fps)
+        self.steps = int(steps)
+        self.speed_mode = str(speed_mode or "Exact")
+        self.model_name = str(model_name or "")
+        self.refiner_enable = bool(refiner_enable)
+        self.has_ref = bool(has_ref)
+        self.times_mod = times_mod
+        self.emit_enabled = unique_id is not None and monitor_mod is not None
+
+        # 推导最终输出规格（开启 Refiner 时输出分辨率与帧率均放大）
+        self.out_w = int(width)
+        self.out_h = int(height)
+        self.out_fps = float(fps)
+        if self.refiner_enable:
+            if refiner_size_mode == "Exactly 2x":
+                self.out_w, self.out_h = self.width * 2, self.height * 2
+            elif refiner_mod is not None and hasattr(refiner_mod, "trained_size"):
+                try:
+                    self.out_w, self.out_h = refiner_mod.trained_size(self.width, self.height)
+                except Exception:
+                    self.out_w, self.out_h = self.width * 2, self.height * 2
+            else:
+                self.out_w, self.out_h = self.width * 2, self.height * 2
+            self.out_fps = float(fps) * 2.0
+
+        self.store = _load_stage_times()
+        self.durations = {}
+        self._pending_records = []
+        self._cur_stage = "prepare"
+        self._stage_t0 = self.t0
+        self._recompute_estimates()
+
+    def _work_metrics(self):
+        out_frames = 1 if self.seconds <= 0 else max(1, round(self.seconds * self.out_fps))
+        out_px_frames = float(self.out_w * self.out_h * out_frames)
+        out_lat_t = _calc_latent_frames(self.seconds, self.out_fps)
+        ref_work = float(out_lat_t * max(1, self.out_w // 16) * max(1, self.out_h // 16))
+        return out_px_frames, ref_work
+
+    def _recompute_estimates(self):
+        out_px_frames, ref_work = self._work_metrics()
+        self._out_px_frames = out_px_frames
+        self._ref_work = ref_work
+
+        # 1. 文本编码
+        te_bucket = "encode_text_ref" if self.has_ref else "encode_text_plain"
+        te_est = _median_recent(self.store.get(te_bucket, []))
+        if te_est is None:
+            self._encode_text_eta = 95.0 if self.has_ref else 65.0
+            self._encode_text_is_est = True
+        else:
+            self._encode_text_eta = te_est
+            self._encode_text_is_est = False
+
+        # 2. 采样（直接复用官方 times.py 历史记录）
+        self._sample_prior_eta = None
+        if self.times_mod is not None and self.model_name:
+            try:
+                tok = self.times_mod.tokens(self.width, self.height, self.seconds, self.fps)
+                est = self.times_mod.estimate(self.model_name, self.speed_mode, tok, 1, self.steps)
+                if est is not None and est > 0:
+                    self._sample_prior_eta = float(est)
+            except Exception:
+                self._sample_prior_eta = None
+
+        # 3. Refiner（纯文本重编码 + 1步放大精修）
+        if self.refiner_enable:
+            rt_est = _median_recent(self.store.get("refiner_text", []))
+            if rt_est is None:
+                self._refiner_text_eta = 8.0
+                self._refiner_text_is_est = True
+            else:
+                self._refiner_text_eta = rt_est
+                self._refiner_text_is_est = False
+
+            r_est = _scaled_nearest_sec(self.store.get("refiner", []), ref_work, "ref_work", min_sec=10.0)
+            if r_est is None:
+                # 首次无本地记录时的保守工作量估算，界面会明确标注“估算”
+                self._refiner_eta = max(25.0, ref_work * 0.0018)
+                self._refiner_is_est = True
+            else:
+                self._refiner_eta = r_est
+                self._refiner_is_est = False
+        else:
+            self._refiner_text_eta = 0.0
+            self._refiner_text_is_est = False
+            self._refiner_eta = 0.0
+            self._refiner_is_est = False
+
+        # 4. 解码（视频 + 立体声音频 VAE）
+        d_est = _scaled_nearest_sec(self.store.get("decode", []), out_px_frames, "out_px_frames", min_sec=4.0)
+        if d_est is None:
+            self._decode_eta = max(8.0, (out_px_frames / 1000.0) * 0.00045 + 6.0)
+            self._decode_is_est = True
+        else:
+            self._decode_eta = d_est
+            self._decode_is_est = False
+
+    def set_output_dims(self, out_w: int, out_h: int, out_fps: float):
+        if int(out_w) != self.out_w or int(out_h) != self.out_h or abs(float(out_fps) - self.out_fps) > 1e-3:
+            self.out_w = int(out_w)
+            self.out_h = int(out_h)
+            self.out_fps = float(out_fps)
+            self._recompute_estimates()
+
+    def post_sampling_eta(self):
+        total = self._refiner_text_eta + self._refiner_eta + self._decode_eta
+        is_est = bool(self._decode_is_est or self._refiner_is_est or self._refiner_text_is_est)
+        return float(total), is_est
+
+    def _build_breakdown(self, sample_eta=None, refiner_eta=None, decode_eta=None, encode_eta=None):
+        parts = []
+        if encode_eta is not None and encode_eta > 0.5:
+            parts.append("编码约 {}".format(self._fmt_short(encode_eta)))
+        if sample_eta is not None and sample_eta > 0.5:
+            parts.append("采样 {}".format(self._fmt_short(sample_eta)))
+        elif sample_eta is None and self._cur_stage in ("prepare", "encode_ref", "encode_text", "latent"):
+            parts.append("采样待测速")
+        eff_ref = (self._refiner_text_eta + self._refiner_eta) if refiner_eta is None else float(refiner_eta)
+        if self.refiner_enable and eff_ref > 0.5:
+            parts.append("精修{} {}".format("约" if self._refiner_is_est else "", self._fmt_short(eff_ref)).replace("  ", " "))
+        eff_dec = self._decode_eta if decode_eta is None else float(decode_eta)
+        if eff_dec > 0.5:
+            parts.append("解码{} {}".format("约" if self._decode_is_est else "", self._fmt_short(eff_dec)).replace("  ", " "))
+        return " + ".join(parts)
+
+    @staticmethod
+    def _fmt_short(sec: float) -> str:
+        s = max(0.0, float(sec))
+        if s < 60.0:
+            return "{:.0f}s".format(s)
+        total = int(round(s))
+        return "{}分{}秒".format(total // 60, total % 60)
+
+    def _emit_raw(self, **data):
+        if not self.emit_enabled:
+            return
+        try:
+            payload = dict(data)
+            payload.setdefault("is_studio", True)
+            payload.setdefault("refiner_enabled", self.refiner_enable)
+            payload.setdefault("elapsed_total_s", round(time.time() - self.t0, 1))
+            self.monitor_mod.notify(self.unique_id, **payload)
+        except Exception:
+            pass
+
+    def enter_stage(self, stage: str, label: str = ""):
+        self._cur_stage = stage
+        self._stage_t0 = time.time()
+        post_eta, post_est = self.post_sampling_eta()
+        eta_total = None
+        is_est = post_est
+        encode_rem = None
+        sample_rem = None
+        ref_rem = self._refiner_text_eta + self._refiner_eta if self.refiner_enable else 0.0
+        dec_rem = self._decode_eta
+
+        if stage in ("prepare", "encode_ref", "encode_text", "latent"):
+            if stage in ("prepare", "encode_ref", "encode_text"):
+                encode_rem = self._encode_text_eta
+                is_est = is_est or self._encode_text_is_est
+            else:
+                encode_rem = 0.0
+            sample_rem = self._sample_prior_eta
+            if sample_rem is not None:
+                eta_total = max(0.0, encode_rem + sample_rem + post_eta)
+            else:
+                eta_total = None
+                is_est = True
+        elif stage == "refiner_text":
+            eta_total = max(0.0, self._refiner_text_eta + self._refiner_eta + self._decode_eta)
+        elif stage == "refiner":
+            eta_total = max(0.0, self._refiner_eta + self._decode_eta)
+            ref_rem = self._refiner_eta
+        elif stage == "decode":
+            eta_total = max(0.0, self._decode_eta)
+            ref_rem = 0.0
+            is_est = bool(self._decode_is_est)
+
+        self._emit_raw(
+            phase="stage",
+            stage=stage,
+            label=label,
+            steps=self.steps,
+            eta_total_s=round(eta_total, 1) if eta_total is not None else None,
+            eta_s=round(eta_total, 1) if eta_total is not None else None,
+            eta_is_est=bool(is_est),
+            stage_eta_s=round(
+                encode_rem if stage in ("prepare", "encode_ref", "encode_text")
+                else (self._refiner_text_eta if stage == "refiner_text"
+                      else (self._refiner_eta if stage == "refiner" else self._decode_eta)),
+                1,
+            ),
+            breakdown=self._build_breakdown(
+                sample_eta=sample_rem if stage in ("prepare", "encode_ref", "encode_text", "latent") else 0.0,
+                refiner_eta=ref_rem,
+                decode_eta=dec_rem,
+                encode_eta=encode_rem,
+            ),
+        )
+
+    def end_stage(self, stage: str, elapsed_s=None):
+        sec = float(elapsed_s) if elapsed_s is not None else max(0.0, time.time() - self._stage_t0)
+        self.durations[stage] = sec
+        if stage == "encode_text" and sec > 1.0:
+            bucket = "encode_text_ref" if self.has_ref else "encode_text_plain"
+            self._pending_records.append((bucket, {"sec": round(sec, 2), "has_ref": self.has_ref}))
+        elif stage == "refiner_text" and sec > 0.2:
+            self._pending_records.append(("refiner_text", {"sec": round(sec, 2)}))
+        elif stage == "refiner" and sec > 1.0:
+            self._pending_records.append(("refiner", {"sec": round(sec, 2), "ref_work": round(self._ref_work, 1)}))
+        elif stage == "decode" and sec > 0.5:
+            self._pending_records.append(("decode", {"sec": round(sec, 2), "out_px_frames": round(self._out_px_frames, 1)}))
+
+    def emit_refiner_progress(self, cur: int, total: int, elapsed_r: float):
+        if not self.emit_enabled or total <= 0:
+            return
+        layer_num = ((max(1, cur) - 1) % 40) + 1
+        tiles = max(1, (total + 39) // 40)
+        tile_idx = min(tiles, ((max(1, cur) - 1) // 40) + 1)
+        if cur >= 2 and elapsed_r > 0.5:
+            ref_rem = max(0.0, (elapsed_r / float(cur)) * float(max(0, total - cur)))
+            ref_est = False
+        else:
+            ref_rem = max(0.0, self._refiner_eta - elapsed_r)
+            ref_est = self._refiner_is_est
+        eta_total = ref_rem + self._decode_eta
+        is_est = bool(ref_est or self._decode_is_est)
+        v_cur, v_peak = self.monitor_mod.gpu_vram_gb()
+        self._emit_raw(
+            phase="stage",
+            stage="refiner",
+            cur=int(cur),
+            total=int(total),
+            layer=int(layer_num),
+            tile=int(tile_idx),
+            tiles=int(tiles),
+            eta_total_s=round(eta_total, 1),
+            eta_s=round(eta_total, 1),
+            eta_is_est=is_est,
+            vram_cur_gb=v_cur,
+            vram_peak_gb=v_peak,
+            breakdown=self._build_breakdown(sample_eta=0.0, refiner_eta=ref_rem, decode_eta=self._decode_eta),
+        )
+
+    def intercept_monitor(self, payload: dict) -> dict:
+        phase = payload.get("phase")
+        now = time.time()
+        elapsed_total = round(now - self.t0, 1)
+        payload["is_studio"] = True
+        payload["elapsed_total_s"] = elapsed_total
+        payload["refiner_enabled"] = self.refiner_enable
+
+        if phase in ("start", "running", "done"):
+            self._cur_stage = "sampling"
+            post_eta, post_est = self.post_sampling_eta()
+            payload["stage"] = "sampling"
+            payload["post_eta_s"] = round(post_eta, 1)
+            payload["eta_is_est"] = bool(post_est)
+            sample_eta = payload.get("eta_s")
+            if phase == "start":
+                sample_eta = self._sample_prior_eta
+                if sample_eta is not None:
+                    eta_total = max(0.0, float(sample_eta) + post_eta)
+                    payload["sample_eta_s"] = round(float(sample_eta), 1)
+                    payload["eta_total_s"] = round(eta_total, 1)
+                    payload["eta_s"] = round(eta_total, 1)
+                else:
+                    payload["sample_eta_s"] = None
+                    payload["eta_total_s"] = None
+                    payload["eta_is_est"] = True
+                payload["breakdown"] = self._build_breakdown(sample_eta=sample_eta)
+            elif phase == "running":
+                if isinstance(sample_eta, (int, float)) and sample_eta >= 0:
+                    eta_total = max(0.0, float(sample_eta) + post_eta)
+                    payload["sample_eta_s"] = round(float(sample_eta), 1)
+                    payload["eta_total_s"] = round(eta_total, 1)
+                    payload["eta_s"] = round(eta_total, 1)
+                    payload["breakdown"] = self._build_breakdown(sample_eta=float(sample_eta))
+                else:
+                    payload["sample_eta_s"] = None
+                    payload["eta_total_s"] = None
+                    payload["eta_is_est"] = True
+                    payload["breakdown"] = self._build_breakdown(sample_eta=None)
+            elif phase == "done":
+                self.durations["sampling"] = float(payload.get("elapsed_s") or 0.0)
+                eta_total = max(0.0, post_eta)
+                payload["sample_eta_s"] = 0.0
+                payload["eta_total_s"] = round(eta_total, 1)
+                payload["eta_s"] = round(eta_total, 1)
+                payload["breakdown"] = self._build_breakdown(sample_eta=0.0)
+        return payload
+
+    def finish(self, elapsed_total: float):
+        _save_stage_times_entries(self._pending_records)
+        self._pending_records = []
+        encode_s = float(self.durations.get("encode_ref", 0.0)) + float(self.durations.get("encode_text", 0.0))
+        sampling_s = float(self.durations.get("sampling", 0.0))
+        refiner_s = float(self.durations.get("refiner_text", 0.0)) + float(self.durations.get("refiner", 0.0))
+        decode_s = float(self.durations.get("decode", 0.0))
+        self._emit_raw(
+            phase="complete",
+            stage="complete",
+            steps=self.steps,
+            eta_total_s=0.0,
+            eta_s=0.0,
+            elapsed_total_s=round(float(elapsed_total), 1),
+            stage_durations={
+                "encode_s": round(encode_s, 1),
+                "sampling_s": round(sampling_s, 1),
+                "refiner_s": round(refiner_s, 1),
+                "decode_s": round(decode_s, 1),
+                "total_s": round(float(elapsed_total), 1),
+            },
+        )
+
+
 class BanZhang_MAGI2Studio:
     """🎬 MAGI-2 全能音视频引擎（千卡自适应 · 一体化 Bento 工作台）"""
 
@@ -635,16 +1062,49 @@ class BanZhang_MAGI2Studio:
             )
         )
         sec_label = "单帧" if seconds <= 0 else "{}s".format(seconds)
+        _cfg_steps = max(1, min(32, int(cfg.get("steps") or 8)))
+        _cfg_speed_mode = str(cfg.get("speed_mode") or "Exact")
+        _cfg_refiner_on = bool(cfg.get("refiner_enable", False))
+        _cfg_refiner_size = str(cfg.get("refiner_size") or "Trained size (about 2.1x)")
         print(
             "📐 [班长·MAGI-2规格] {}x{} | 时长 {} | 帧率 {} fps | {} 步 | seed={}".format(
                 width,
                 height,
                 sec_label,
                 fps,
-                int(cfg.get("steps") or 6),
+                _cfg_steps,
                 int(cfg.get("seed") if cfg.get("seed") is not None else -1),
             )
         )
+
+        # 初始化全流程进度与预计剩余时长跟踪器（与底层 MAGI2Sampler 复用同一模块实例，兼容热重载）
+        _engine_pkg = getattr(nodes_mod, "__package__", "") or ""
+        _monitor_mod = None
+        _times_mod = None
+        try:
+            if _engine_pkg:
+                _monitor_mod = importlib.import_module(_engine_pkg + ".backend.monitor")
+                _times_mod = importlib.import_module(_engine_pkg + ".backend.times")
+        except Exception:
+            pass
+        _tracker = _FullRunTracker(
+            unique_id=unique_id,
+            monitor_mod=_monitor_mod,
+            t0=t0,
+            width=width,
+            height=height,
+            seconds=seconds,
+            fps=fps,
+            steps=_cfg_steps,
+            speed_mode=_cfg_speed_mode,
+            model_name=os.path.basename(str(model_override or model_sel)),
+            refiner_enable=_cfg_refiner_on,
+            has_ref=(ref_image is not None),
+            refiner_size_mode=_cfg_refiner_size,
+            refiner_mod=mods.get("refiner"),
+            times_mod=_times_mod,
+        )
+        _tracker.enter_stage("prepare", "准备与加载模型")
 
         # 3. 加载主模型（调用官方 MAGI2LoadModel，兼容透传 entropack_compute）
         loader = nodes_mod.MAGI2LoadModel()
@@ -755,6 +1215,7 @@ class BanZhang_MAGI2Studio:
                 avail_a = paths_mod.choices_for("audio_decoder")
                 ref_aud_arg = avail_a[0] if avail_a else "ear_vae"
 
+            _tracker.enter_stage("encode_ref", "编码参考媒体")
             enc_ref_node = nodes_mod.MAGI2W4A8EncodeReferences()
             (ref_latents,) = enc_ref_node.encode(
                 references=ref_spec,
@@ -762,6 +1223,7 @@ class BanZhang_MAGI2Studio:
                 audio_decoder=ref_aud_arg,
                 audio_stats_override=audio_stats_override,
             )
+            _tracker.end_stage("encode_ref")
 
         # 6. 文本编码（调用官方 MAGI2W4A8TextEncode）
         text_encoder_node = nodes_mod.MAGI2W4A8TextEncode()
@@ -781,6 +1243,7 @@ class BanZhang_MAGI2Studio:
                 tokenizer_dir = str(cand)
                 break
 
+        _tracker.enter_stage("encode_text", "文本特征编码")
         (positive_cond,) = text_encoder_node.encode(
             text_encoder=te_sel,
             prompt=prompt_str,
@@ -788,8 +1251,10 @@ class BanZhang_MAGI2Studio:
             references=ref_spec,
             tokenizer_dir=tokenizer_dir,
         )
+        _tracker.end_stage("encode_text")
 
         # 7. 构建潜空间（支持 12.5 / 25.0 预设以及手动自定义 fps，完整透传外部 VAE/EAR/audio_stats 路径）
+        _tracker.enter_stage("latent", "构建潜空间")
         if guide_audio is not None and seconds <= 0:
             raise ValueError("单帧模式（时长=0）不支持引导音频，请将时长调至 1 秒以上，或在槽位绑定条把引导音频设为「不使用」。")
 
@@ -922,43 +1387,49 @@ class BanZhang_MAGI2Studio:
             )
 
         try:
-            samples_dict, sampler_report = _run_sample(model_bundle)
-        except torch.cuda.OutOfMemoryError:
-            if manual_hw:
-                raise
-            # 非手动覆写模式触发 OOM 时，自动清显存并切换底层 Auto 安全模式降配抢救一次
-            print("⚠️ [班长·MAGI-2] 检测到显存不足，自动切换至安全防爆模式降配重试…")
-            _deep_release_magi2_memory(drop_kept_ram=False, trim_ws=False, unload_comfy_models=False)
-            rescue_vram = max(0.0, round(vram_cache_gb * 0.4, 1))
-            _rescue_kw = dict(
-                model=model_name_arg,
-                ram_gb=eff_ram_gb_arg,
-                vram_preset="Auto (Detect GPU)",
-                vram_cache_gb=rescue_vram,
-                experts_per_batch=min(32, experts_per_batch),
-                token_chunk=min(1024, token_chunk),
-                prefetch=prefetch,
-                fast_grouped_mm=fast_grouped_mm,
-                direct_io=direct_io,
-                model_path_override=model_override,
-            )
-            if "entropack_compute" in _load_kw:
-                _rescue_kw["entropack_compute"] = entropack_compute
-            (rescue_bundle,) = loader.load(**_rescue_kw)
-            if lora_sel and lora_sel.lower() != "none":
-                lora_loader = nodes_mod.MAGI2W4A8LoadLoRA()
-                lora_override = lora_sel if _is_existing_path(lora_sel) else ""
-                lora_strength = float(cfg.get("lora_strength") if cfg.get("lora_strength") is not None else 1.0)
-                skip_layers = str(cfg.get("skip_layers") or "auto")
-                (rescue_bundle,) = lora_loader.load_lora(
-                    model=rescue_bundle,
-                    lora=lora_sel,
-                    strength=lora_strength,
-                    lora_path_override=lora_override,
-                    skip_layers=skip_layers,
+            if _monitor_mod is not None and hasattr(_monitor_mod, "set_interceptor"):
+                _monitor_mod.set_interceptor(_tracker.intercept_monitor)
+            try:
+                samples_dict, sampler_report = _run_sample(model_bundle)
+            except torch.cuda.OutOfMemoryError:
+                if manual_hw:
+                    raise
+                # 非手动覆写模式触发 OOM 时，自动清显存并切换底层 Auto 安全模式降配抢救一次
+                print("⚠️ [班长·MAGI-2] 检测到显存不足，自动切换至安全防爆模式降配重试…")
+                _deep_release_magi2_memory(drop_kept_ram=False, trim_ws=False, unload_comfy_models=False)
+                rescue_vram = max(0.0, round(vram_cache_gb * 0.4, 1))
+                _rescue_kw = dict(
+                    model=model_name_arg,
+                    ram_gb=eff_ram_gb_arg,
+                    vram_preset="Auto (Detect GPU)",
+                    vram_cache_gb=rescue_vram,
+                    experts_per_batch=min(32, experts_per_batch),
+                    token_chunk=min(1024, token_chunk),
+                    prefetch=prefetch,
+                    fast_grouped_mm=fast_grouped_mm,
+                    direct_io=direct_io,
+                    model_path_override=model_override,
                 )
-            model_bundle = rescue_bundle
-            samples_dict, sampler_report = _run_sample(model_bundle)
+                if "entropack_compute" in _load_kw:
+                    _rescue_kw["entropack_compute"] = entropack_compute
+                (rescue_bundle,) = loader.load(**_rescue_kw)
+                if lora_sel and lora_sel.lower() != "none":
+                    lora_loader = nodes_mod.MAGI2W4A8LoadLoRA()
+                    lora_override = lora_sel if _is_existing_path(lora_sel) else ""
+                    lora_strength = float(cfg.get("lora_strength") if cfg.get("lora_strength") is not None else 1.0)
+                    skip_layers = str(cfg.get("skip_layers") or "auto")
+                    (rescue_bundle,) = lora_loader.load_lora(
+                        model=rescue_bundle,
+                        lora=lora_sel,
+                        strength=lora_strength,
+                        lora_path_override=lora_override,
+                        skip_layers=skip_layers,
+                    )
+                model_bundle = rescue_bundle
+                samples_dict, sampler_report = _run_sample(model_bundle)
+        finally:
+            if _monitor_mod is not None and hasattr(_monitor_mod, "set_interceptor"):
+                _monitor_mod.set_interceptor(None)
 
         # 8.5 可选 Refiner 1 步高清放大精修（自动倍帧：12.5→25 / 25→50 fps + 自动分块防爆显存，声音原样保留）
         refiner_note = ""
@@ -1009,6 +1480,8 @@ class BanZhang_MAGI2Studio:
             r_device = mm.get_torch_device()
             r_w, r_h = int(samples_dict["width"]), int(samples_dict["height"])
             r_w, r_h = (r_w * 2, r_h * 2) if ref_size_mode == "Exactly 2x" else refiner_mod.trained_size(r_w, r_h)
+            _tracker.set_output_dims(r_w, r_h, _in_fps * 2.0)
+            _tracker.enter_stage("refiner_text", "精修文本重编码")
             r_texts = positive_cond.get("texts") or [positive_cond["text"]]
             r_prompts = positive_cond.get("prompts") or [positive_cond.get("prompt", prompt_str)]
             try:
@@ -1036,9 +1509,11 @@ class BanZhang_MAGI2Studio:
             except Exception as _te_err:
                 print("⚠️ [班长·MAGI-2 Refiner] 纯文本重编码跳过，复用采样提示词特征: {}".format(_te_err))
 
+            _tracker.end_stage("refiner_text")
             mm.unload_all_models()
             mm.soft_empty_cache()
             r_t0 = time.perf_counter()
+            _tracker.enter_stage("refiner", "Refiner 1步高清精修")
             print(
                 "✨ [班长·MAGI-2 Refiner] 开始 1 步高清精修: {}x{}@12.5fps → {}x{}@25fps | 模型={} | LoRA={}".format(
                     samples_dict["width"],
@@ -1056,20 +1531,36 @@ class BanZhang_MAGI2Studio:
                 mm.throw_exception_if_processing_interrupted()
                 r_bar.update(1)
 
+            def _r_progress(cur, total):
+                mm.throw_exception_if_processing_interrupted()
+                r_bar.update_absolute(int(cur), int(total))
+                _tracker.emit_refiner_progress(int(cur), int(total), time.perf_counter() - r_t0)
+
             try:
                 samples_dict = refiner_mod.refine(
-                    samples_dict, r_texts, r_weights, r_w, r_h, seed, r_device, _r_tick, ref_noise
+                    samples_dict,
+                    r_texts,
+                    r_weights,
+                    r_w,
+                    r_h,
+                    seed,
+                    r_device,
+                    _r_tick,
+                    ref_noise,
+                    progress=_r_progress,
                 )
             finally:
                 del r_weights
                 _deep_release_magi2_memory(drop_kept_ram=False, trim_ws=False, unload_comfy_models=False)
             r_sec = time.perf_counter() - r_t0
+            _tracker.end_stage("refiner", r_sec)
             width, height = r_w, r_h
             _out_fps = float(samples_dict.get("fps", _in_fps * 2.0))
             refiner_note = "已开启 ({}x{} @ {:g}fps, 耗时 {:.1f}s)".format(r_w, r_h, _out_fps, r_sec)
             print("✨ [班长·MAGI-2 Refiner] 精修完成（自动分块防爆显存），耗时 {:.1f}s".format(r_sec))
 
         # 9. 解码（调用官方 MAGI2Decode；先校验挂载防止热重载后延迟导入失效）
+        _tracker.enter_stage("decode", "音画解码")
         mods = import_official_magi2()
         nodes_mod = mods["nodes"]
         decode_node = nodes_mod.MAGI2Decode()
@@ -1082,6 +1573,7 @@ class BanZhang_MAGI2Studio:
             audio_stats_override=audio_stats_override,
             clip_index=0,
         )
+        _tracker.end_stage("decode")
         # 单帧模式开启 Refiner 时，底层按 25fps 尾帧对齐会补出 1 帧重复帧；裁剪回单帧
         if seconds <= 0 and bool(cfg.get("refiner_enable", False)) and hasattr(images, "shape") and int(images.shape[0]) > 1:
             images = images[:1]
@@ -1106,6 +1598,7 @@ class BanZhang_MAGI2Studio:
                 pass
 
         elapsed = time.time() - t0
+        _tracker.finish(elapsed)
         report_lines = [
             "=== 班长 · MAGI-2 全能音视频引擎报告 ===",
             "设备: {} ({}) | 显存 {:.1f}G | 内存 {:.1f}G".format(
