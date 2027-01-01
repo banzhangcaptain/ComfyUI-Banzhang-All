@@ -1062,6 +1062,15 @@ function renderExpertRadarCanvas(canvas, radarData, filterMode, isDark, hoverCel
         ctx.fillText(maxZero > 0 ? `单层峰值 ${maxZero} 个零活` : "全层无零活", cssW - padX - 1, padTop + 1);
     }
 
+    // 内存模式：若所有层都没有专家 slab 进入 RAM，直接说明原因，避免误以为只是图没画出来
+    if (filterMode === "ram" && !stats.some((st) => st.ramTot > 0)) {
+        ctx.fillStyle = isDark ? "#94A3B8" : "#64748B";
+        ctx.font = "10px 'Microsoft YaHei', sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("当前模型内存缓存为 0（RAM 预算被非专家权重占满）", cssW / 2, cssH / 2);
+    }
+
     // 底部极简层号标尺（首、1/3、2/3、尾）
     ctx.fillStyle = isDark ? "#64748B" : "#94A3B8";
     ctx.font = "9px Consolas, monospace";
@@ -1379,27 +1388,27 @@ function buildStudioUI(node) {
         <div class="bzm-mon-body" data-ref="monBody">
             <div class="bzm-chart-box">
                 <div class="bzm-radar-hd">
-                    <span class="bzm-radar-title">
+                    <span class="bzm-radar-title" title="仅统计展示 36 层 MoE 的累计专家激活、零激活与 slab 存放层级；不参与采样，也不会额外提速或减少必须读取的字节量">
                         <span>专家雷达</span>
                         <span class="bzm-radar-badge" data-ref="radarBadge">待采集</span>
                     </span>
                     <div class="bzm-radar-filters" data-ref="radarFilters">
-                        <button type="button" class="bzm-rf-btn active" data-rfilter="all">全部</button>
-                        <button type="button" class="bzm-rf-btn" data-rfilter="active">激活</button>
-                        <button type="button" class="bzm-rf-btn" data-rfilter="zero">零活</button>
-                        <button type="button" class="bzm-rf-btn" data-rfilter="vram">显存</button>
-                        <button type="button" class="bzm-rf-btn" data-rfilter="ram">内存</button>
+                        <button type="button" class="bzm-rf-btn active" data-rfilter="all" title="显示显存/内存/硬盘分层与零激活占位；不显示命中次数">全部</button>
+                        <button type="button" class="bzm-rf-btn" data-rfilter="active" title="按 36 层累计路由 token 总量比较冷热（不是当前步实时热力图）">激活</button>
+                        <button type="button" class="bzm-rf-btn" data-rfilter="zero" title="累计从未被任何 token 命中的专家数（按层峰值放大）">零活</button>
+                        <button type="button" class="bzm-rf-btn" data-rfilter="vram" title="常驻显存的专家数">显存</button>
+                        <button type="button" class="bzm-rf-btn" data-rfilter="ram" title="进入内存缓存的专家数；若 RAM 预算被非专家权重占满则为 0">内存</button>
                         <button type="button" class="bzm-rf-clear" data-ref="radarClearBtn" title="清空当前模型的专家热度统计（不影响模型文件）">↺</button>
                     </div>
                 </div>
-                <div class="bzm-radar-wrap">
+                <div class="bzm-radar-wrap" title="仅统计，不改采样/不减少读取量">
                     <canvas class="bzm-radar-canvas" data-ref="radarCanvas"></canvas>
                 </div>
                 <div class="bzm-radar-legend">
                     <span class="bzm-radar-leg-it"><i class="bzm-radar-dot" style="background:#6366F1"></i>显存常驻</span>
-                    <span class="bzm-radar-leg-it"><i class="bzm-radar-dot" style="background:#10B981"></i>内存缓存</span>
+                    <span class="bzm-radar-leg-it" data-ref="radarLegRam"><i class="bzm-radar-dot" style="background:#10B981"></i>内存缓存</span>
                     <span class="bzm-radar-leg-it"><i class="bzm-radar-dot" style="background:#F59E0B"></i>硬盘直读</span>
-                    <span class="bzm-radar-leg-it"><i class="bzm-radar-dot" style="background:#F43F5E"></i>零激活</span>
+                    <span class="bzm-radar-leg-it"><i class="bzm-radar-dot" style="background:#F43F5E"></i>零激活专家</span>
                 </div>
                 <div class="bzm-radar-ft" data-ref="radarFoot">
                     <span data-ref="radarStatL">激活 -- · 零活 --</span>
@@ -1774,6 +1783,7 @@ function buildStudioUI(node) {
                 refs.radarFoot.classList.add("hovering");
                 refs.radarStatL.textContent = `L${st.layerNo} · 激活 ${st.active.toLocaleString()}(${pct}%) · 零活 ${st.zero}`;
                 refs.radarStatR.textContent = `显 ${st.vramTot} · 内 ${st.ramTot} · 盘 ${st.diskTot}`;
+                refs.radarFoot.title = "仅统计展示，不参与采样/不减少读取量";
                 return;
             }
         }
@@ -1781,26 +1791,36 @@ function buildStudioUI(node) {
         if (!radarData?.has_data || !radarData.summary) {
             refs.radarStatL.textContent = "激活 -- · 零活 --";
             refs.radarStatR.textContent = "显存 -- · 内存 --";
+            refs.radarFoot.title = "仅统计展示，不参与采样/不减少读取量";
             return;
         }
         const s = radarData.summary;
+        const ramCount = Number(s.ram || 0);
         refs.radarStatL.textContent = `激活 ${Number(s.active || 0).toLocaleString()}(${Number(s.active_pct || 0).toFixed(0)}%) · 零活 ${Number(s.zero || 0).toLocaleString()}`;
-        refs.radarStatR.textContent = `显存 ${Number(s.vram || 0).toLocaleString()} · 内存 ${Number(s.ram || 0).toLocaleString()}`;
+        refs.radarStatR.textContent = ramCount > 0
+            ? `显存 ${Number(s.vram || 0).toLocaleString()} · 内存 ${ramCount.toLocaleString()}`
+            : `显存 ${Number(s.vram || 0).toLocaleString()} · 内存 0(未分配)`;
+        refs.radarFoot.title = "仅统计展示，不参与采样/不减少读取量" + (ramCount > 0 ? "" : "；RAM 预算被非专家权重占满，专家 slab 未进入内存缓存");
     }
 
     function redrawExpertRadar() {
         const isDark = root.dataset.theme === "dark";
+        const ramCount = Number(radarData?.summary?.ram || 0);
+        if (refs.radarLegRam) {
+            refs.radarLegRam.style.display = (radarData?.has_data && ramCount <= 0) ? "none" : "inline-flex";
+        }
         if (refs.radarBadge) {
             if (radarData?.live) {
                 refs.radarBadge.className = "bzm-radar-badge live";
-                refs.radarBadge.textContent = `实时采集 · 第${(radarData.runs || 0) + 1}次`;
+                refs.radarBadge.textContent = `采集中 · 第${(radarData.runs || 0) + 1}次`;
             } else if (radarData?.has_data && (radarData.runs || 0) > 0) {
                 refs.radarBadge.className = "bzm-radar-badge";
-                refs.radarBadge.textContent = `累计 ${radarData.runs} 次`;
+                refs.radarBadge.textContent = `统计 ${radarData.runs} 次`;
             } else {
                 refs.radarBadge.className = "bzm-radar-badge";
                 refs.radarBadge.textContent = "待采集";
             }
+            refs.radarBadge.title = "仅统计展示，不参与采样/不减少读取量";
         }
         renderExpertRadarCanvas(refs.radarCanvas, radarData, radarFilter, isDark, radarHover);
         updateRadarFooter();

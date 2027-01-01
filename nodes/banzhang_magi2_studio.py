@@ -1586,9 +1586,8 @@ class BanZhang_MAGI2Studio:
                 if _ep_dir and _is_existing_path(_ep_dir):
                     _hs = get_hotness_summary(_ep_dir)
                     if _hs.get("runs", 0) > 0:
-                        hotness_line = "热点缓存: 已累计 {} 次采样 · {} · 已观测 {} 块 (冷块 {}, 零激活专家 {}/{})".format(
+                        hotness_line = "专家热度统计: 已累计 {} 次采样 · 仅用于雷达观察(不参与采样/不减少读取量) · 已观测 {} 块 (冷块 {}, 零激活专家 {}/{})".format(
                             _hs["runs"],
-                            "层内热点优先调度已激活" if _hs["runs"] >= 2 else "首次画像已保存(下次自动生效)",
                             _hs["total_slabs"],
                             _hs["cold_slabs"],
                             _hs["zero_experts"],

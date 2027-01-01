@@ -746,9 +746,9 @@ class EntroPackSlabReader:
                     )
                 gb = lambda keys: sum(self._size[k] for k in keys) / 1024**3  # noqa: E731
                 hot_tag = (
-                    f" | 热点优先缓存已启用(累计 {self._hotness.history_runs} 次)"
+                    f" | 专家热度画像已加载(累计 {self._hotness.history_runs} 次，仅调整层内顺序，不减少读取量)"
                     if hot_map
-                    else " | 首次运行(正在自动收集专家热度)"
+                    else " | 首次运行(正在自动收集专家热度，仅用于雷达统计)"
                 )
                 planned_ram_gb = max(0.0, gb(self._order) - gb(self._plan.card) - gb(self._plan.disk))
                 eff_ram_gb = min(planned_ram_gb, self.ram_cache_bytes / (1024**3))
