@@ -507,7 +507,33 @@ def _scaled_nearest_sec(rows: list, work: float, work_key: str, min_sec: float =
     ]
     if not cands or work <= 0:
         return None
-    near = min(reversed(cands), key=lambda r: abs(1.0 - float(r[work_key]) / work))
+    # Fit an affine workload model when two or more workload buckets exist; otherwise scale
+    # the nearest measured row (keeps behaviour unchanged for one-point histories).
+    buckets: dict[float, list[float]] = {}
+    for r in cands:
+        w = float(r[work_key])
+        buckets.setdefault(w, []).append(float(r["sec"]))
+    pts = sorted(
+        (w, vals[len(vals) // 2] if len(vals) % 2 else (vals[len(vals) // 2 - 1] + vals[len(vals) // 2]) / 2.0)
+        for w, vals in ((w, sorted(vs)) for w, vs in buckets.items())
+    )
+    if len(pts) >= 2:
+        n = len(pts)
+        sx = sum(x for x, _ in pts)
+        sy = sum(y for _, y in pts)
+        sxx = sum(x * x for x, _ in pts)
+        sxy = sum(x * y for x, y in pts)
+        den = n * sxx - sx * sx
+        if den > 0:
+            slope = (n * sxy - sx * sy) / den
+            intercept = (sy - slope * sx) / n
+            if slope > 0:
+                pred = intercept + slope * work
+                lo = min(y for _, y in pts) * 0.5
+                hi = max(y for _, y in pts) * max(1.0, work / max(x for x, _ in pts)) * 1.5
+                return max(min_sec, max(lo, min(pred, hi)))
+    near = min(reversed([r for r in cands if isinstance(r.get(work_key), (int, float))]),
+               key=lambda r: abs(1.0 - float(r[work_key]) / work))
     ratio = work / float(near[work_key])
     ratio = max(0.25, min(4.0, ratio))
     return max(min_sec, float(near["sec"]) * ratio)

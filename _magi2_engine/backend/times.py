@@ -51,12 +51,49 @@ def record(model: str, speed_mode: str, size: int, batch: int, steps: int, secon
 
 
 def estimate(model: str, speed_mode: str, size: int, batch: int, steps: int) -> float | None:
-    """Seconds for the steps of a run, or None before the first comparable run."""
+    """Seconds for the steps of a run, or None before the first comparable run.
+
+    Per-step time is fixed disk streaming plus token-proportional compute, so with two or
+    more token buckets we fit ``s_per_step = a + b * tokens`` instead of linearly scaling
+    a 5-second run (which overestimated 10-second runs by ~25%).
+    """
     rows = [r for r in _load() if r.get("model") == model and r.get("speed_mode") == speed_mode and r.get("tokens") and r.get("s_per_step")]
     if not rows or size <= 0:
         return None
     work = size * max(1, batch)
-    # The nearest earlier run counts, and of equal ones the newest.
+    # Aggregate equal token buckets by median so one noisy run cannot skew the fit.
+    buckets: dict[int, list[float]] = {}
+    for r in rows:
+        try:
+            tok = int(r["tokens"]) * max(1, int(r.get("batch", 1)))
+            sps = float(r["s_per_step"])
+        except (TypeError, ValueError):
+            continue
+        if tok > 0 and sps > 0:
+            buckets.setdefault(tok, []).append(sps)
+    if not buckets:
+        return None
+    pts = sorted(
+        (tok, vals[len(vals) // 2] if len(vals) % 2 else (vals[len(vals) // 2 - 1] + vals[len(vals) // 2]) / 2.0)
+        for tok, vals in ((tok, sorted(vs)) for tok, vs in buckets.items())
+    )
+    if len(pts) >= 2:
+        n = len(pts)
+        sx = sum(x for x, _ in pts)
+        sy = sum(y for _, y in pts)
+        sxx = sum(x * x for x, _ in pts)
+        sxy = sum(x * y for x, y in pts)
+        den = n * sxx - sx * sx
+        if den > 0:
+            slope = (n * sxy - sx * sy) / den
+            intercept = (sy - slope * sx) / n
+            if slope > 0:
+                pred = intercept + slope * work
+                lo = min(y for _, y in pts) * 0.75
+                hi = max(y for _, y in pts) * max(1.0, work / max(x for x, _ in pts)) * 1.25
+                pred = max(lo, min(pred, hi))
+                return pred * steps
+    # One token bucket: keep the original nearest-run linear scaling fallback.
     near = min(reversed(rows), key=lambda r: abs(1 - r["tokens"] * r.get("batch", 1) / work))
     return near["s_per_step"] * (work / (near["tokens"] * near.get("batch", 1))) * steps
 

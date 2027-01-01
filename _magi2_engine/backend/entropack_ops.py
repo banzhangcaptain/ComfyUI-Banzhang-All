@@ -654,14 +654,42 @@ class EntroPackSlabReader:
             ep_meta = self._shard_meta[shard_name]
         return fd, data_start, hdr, ep_meta
 
+    def _relieve_ram_pressure(self) -> None:
+        """Emergency CPU RAM relief: drop recreatable caches before retrying a failed allocation."""
+        with self._lock:
+            self._ram_cache.clear()
+            self._ram_used = 0
+            self._non_moe_cpu.clear()
+        import gc
+
+        gc.collect()
+
     def _read_at(self, shard_name: str, fd: int, length: int, offset: int) -> bytes:
-        """Cross-platform positional read: lock-free ``os.pread`` on POSIX, locked ``lseek+read`` on Windows."""
+        """Cross-platform positional read: lock-free ``os.pread`` on POSIX, locked ``lseek+read`` on Windows.
+
+        Windows reads are capped to 16 MiB per call so the temporary ``bytes`` object cannot
+        double a large slab allocation (the previous 618 MiB ``os.read`` triggered MemoryError
+        on 32 GiB Windows hosts); callers already loop until the full tensor is filled.
+        """
+        cap = 16 << 20
         if hasattr(os, "pread"):
-            return os.pread(fd, length, offset)
+            try:
+                return os.pread(fd, min(int(length), cap), offset)
+            except MemoryError:
+                self._relieve_ram_pressure()
+                time.sleep(0.05)
+                return os.pread(fd, min(int(length), 1 << 20), offset)
         flk = self._fd_locks.setdefault(shard_name, threading.Lock())
+        want = min(int(length), cap)
         with flk:
             os.lseek(fd, offset, os.SEEK_SET)
-            return os.read(fd, length)
+            try:
+                return os.read(fd, want)
+            except MemoryError:
+                self._relieve_ram_pressure()
+                time.sleep(0.05)
+                os.lseek(fd, offset, os.SEEK_SET)
+                return os.read(fd, min(want, 1 << 20))
 
     def _pread_tensor_raw(self, key: str, parallel: bool = True) -> Tensor:
         """Thread-safe direct positional read (POSIX ``os.pread`` / Windows binary ``lseek+read``)."""
@@ -674,8 +702,12 @@ class EntroPackSlabReader:
         shape = info["shape"]
         if nbytes == 0:
             return torch.empty(shape, dtype=dtype)
+        try:
+            buf = bytearray(nbytes)
+        except MemoryError:
+            self._relieve_ram_pressure()
+            buf = bytearray(nbytes)
         # Parallel chunked pread only when called from outside _io_pool (prevents pool deadlock!)
-        buf = bytearray(nbytes)
         mv = memoryview(buf)
         abs_off = data_start + start
         if parallel and hasattr(os, "pread") and nbytes >= 32 * 1024 * 1024 and self._io_pool is not None:
@@ -876,27 +908,26 @@ class EntroPackSlabReader:
         page = 4096
         skip = (data_start + start) % page  # the file is read from the page before
         size = skip + nbytes + 2 * page
+        raw = None
         staging = None
         if self.pin_memory and self._alloc_exact_pinned is not None:
             if keep:
                 try:
                     raw = self._alloc_exact_pinned((size,), torch.uint8, pin_memory=True)
                 except (MemoryError, RuntimeError):
-                    return None
+                    raw = None
             else:
-                raw = staging = self._staging_buffer(size)
-                if raw is None:
-                    # Guard against concurrent fallback allocations exhausting Windows commit limit (0xC0000005)
-                    avail_now = _available_ram_bytes()
-                    if avail_now > 0 and avail_now < (1536 << 20):
-                        return None
-                    try:
-                        raw = torch.empty(size, dtype=torch.uint8)
-                    except (MemoryError, RuntimeError):
-                        return None
-        else:
+                staging = self._staging_buffer(size)
+                raw = staging
+        if raw is None:
+            # Fall back to an ordinary direct-read buffer instead of returning None: the old
+            # path fell into _pread_tensor_raw and allocated bytearray + full os.read bytes
+            # (2x slab size), which crashed 32 GiB hosts with MemoryError.
+            avail_now = _available_ram_bytes()
+            if avail_now > 0 and avail_now < (768 << 20):
+                return None
             try:
-                raw = torch.empty(size, dtype=torch.uint8, pin_memory=self.pin_memory and keep)
+                raw = torch.empty(size, dtype=torch.uint8)
             except (MemoryError, RuntimeError):
                 return None
         at = -raw.data_ptr() % page
@@ -928,24 +959,34 @@ class EntroPackSlabReader:
             if keep:
                 self._ram_used += nbytes
         try:
-            blob = self._read_direct(key, keep)
-            if blob is None:
-                blob = self._pread_tensor_raw(key, False)
-                if keep and self.pin_memory:
-                    try:
-                        if self._alloc_exact_pinned is not None:
-                            # exact size: PyTorch rounds locked memory up to a power of two
-                            pinned = self._alloc_exact_pinned(tuple(blob.shape), blob.dtype, pin_memory=True)
-                            pinned.copy_(blob)
-                            blob = pinned
-                        else:
-                            blob = blob.pin_memory()
-                    except RuntimeError:
-                        pass
+            blob = None
+            for attempt in range(2):
+                try:
+                    blob = self._read_direct(key, keep)
+                    if blob is None:
+                        blob = self._pread_tensor_raw(key, False)
+                    break
+                except MemoryError:
+                    if attempt == 0:
+                        self._relieve_ram_pressure()
+                        time.sleep(0.05)
+                        continue
+                    raise
+            if keep and self.pin_memory:
+                try:
+                    if self._alloc_exact_pinned is not None:
+                        # exact size: PyTorch rounds locked memory up to a power of two
+                        pinned = self._alloc_exact_pinned(tuple(blob.shape), blob.dtype, pin_memory=True)
+                        pinned.copy_(blob)
+                        blob = pinned
+                    else:
+                        blob = blob.pin_memory()
+                except RuntimeError:
+                    pass
         except BaseException:
             if keep:
                 with self._lock:
-                    self._ram_used -= nbytes
+                    self._ram_used = max(0, self._ram_used - nbytes)
             raise
         with self._lock:
             self.disk_bytes += nbytes
