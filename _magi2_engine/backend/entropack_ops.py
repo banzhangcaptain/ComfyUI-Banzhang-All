@@ -908,26 +908,27 @@ class EntroPackSlabReader:
         page = 4096
         skip = (data_start + start) % page  # the file is read from the page before
         size = skip + nbytes + 2 * page
-        raw = None
         staging = None
         if self.pin_memory and self._alloc_exact_pinned is not None:
             if keep:
                 try:
                     raw = self._alloc_exact_pinned((size,), torch.uint8, pin_memory=True)
                 except (MemoryError, RuntimeError):
-                    raw = None
+                    return None
             else:
-                staging = self._staging_buffer(size)
-                raw = staging
-        if raw is None:
-            # Fall back to an ordinary direct-read buffer instead of returning None: the old
-            # path fell into _pread_tensor_raw and allocated bytearray + full os.read bytes
-            # (2x slab size), which crashed 32 GiB hosts with MemoryError.
-            avail_now = _available_ram_bytes()
-            if avail_now > 0 and avail_now < (768 << 20):
-                return None
+                raw = staging = self._staging_buffer(size)
+                if raw is None:
+                    # Guard against concurrent fallback allocations exhausting Windows commit limit (0xC0000005)
+                    avail_now = _available_ram_bytes()
+                    if avail_now > 0 and avail_now < (1536 << 20):
+                        return None
+                    try:
+                        raw = torch.empty(size, dtype=torch.uint8)
+                    except (MemoryError, RuntimeError):
+                        return None
+        else:
             try:
-                raw = torch.empty(size, dtype=torch.uint8)
+                raw = torch.empty(size, dtype=torch.uint8, pin_memory=self.pin_memory and keep)
             except (MemoryError, RuntimeError):
                 return None
         at = -raw.data_ptr() % page
@@ -981,7 +982,8 @@ class EntroPackSlabReader:
                         blob = pinned
                     else:
                         blob = blob.pin_memory()
-                except RuntimeError:
+                except (RuntimeError, MemoryError):
+                    # 锁页分配失败不再升级为崩溃；保留普通内存副本继续走流式 H2D。
                     pass
         except BaseException:
             if keep:
