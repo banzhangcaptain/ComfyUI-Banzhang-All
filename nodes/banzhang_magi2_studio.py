@@ -39,13 +39,13 @@ DEFAULT_CONFIG = {
     "seconds": 5,
     "fps_mode": "12.5",
     "fps": 12.5,
-    "speed_preset": "fast6",
-    "steps": 6,
+    "speed_preset": "fast8",
+    "steps": 8,
     "seed": -1,
     "strategy": "balanced",
     "extra_dir": "",
     "model": "",
-    "lora": "auto",
+    "lora": "none",
     "lora_strength": 1.0,
     "skip_layers": "auto",
     "text_encoder": "auto",
@@ -62,7 +62,7 @@ DEFAULT_CONFIG = {
     "tile_size": -1,
     "attention_backend": "Auto",
     "entropack_compute": "Auto",
-    "sampler_name": "euler",
+    "sampler_name": "unipc2_bh2_logsnr",
     "scheduler": "magi2_shifted",
     "speed_mode": "Exact",
     "top_k": 8,
@@ -154,7 +154,7 @@ try:
             is_entropack=is_ep,
         )
 
-        samplers = ["euler", "euler_ancestral", "heun", "dpm_2", "lms", "dpmpp_2m", "uni_pc"]
+        samplers = ["unipc2_bh2_logsnr", "unipc2_bh2_shifted", "euler", "euler_ancestral", "heun", "dpm_2", "lms", "dpmpp_2m", "uni_pc"]
         schedulers = ["magi2_shifted", "simple", "normal", "karras", "sgm_uniform", "beta"]
         try:
             mods = import_official_magi2()
@@ -859,8 +859,8 @@ class BanZhang_MAGI2Studio:
         # 8. 采样（保留官方 live_metrics=True + unique_id，直通 40 层进度 + 调度曲线 + Live Preview）
         raw_seed = int(cfg.get("seed") if cfg.get("seed") is not None else -1)
         seed = random.randint(0, 2 ** 31 - 1) if raw_seed < 0 else raw_seed
-        steps = max(1, min(32, int(cfg.get("steps") or 6)))
-        sampler_name = str(cfg.get("sampler_name") or "euler")
+        steps = max(1, min(32, int(cfg.get("steps") or 8)))
+        sampler_name = str(cfg.get("sampler_name") or "unipc2_bh2_logsnr")
         scheduler = str(cfg.get("scheduler") or "magi2_shifted")
         speed_mode = str(cfg.get("speed_mode") or "Exact")
         top_k = max(1, min(8, int(cfg.get("top_k") or 8)))
@@ -874,19 +874,20 @@ class BanZhang_MAGI2Studio:
         if grow_mode not in ("Off", "2 sizes", "3 sizes"):
             grow_mode = "Off"
 
-        # Grow 组合参数防崩校验：底层硬性要求 euler / magi2_shifted / shift 7.0 & 3.0 / batch_size=1
+        # Grow 组合参数防崩校验：v0.2.31 支持 euler / unipc2_bh2_logsnr / unipc2_bh2_shifted + magi2_shifted + shift 7.0 & 3.0
         if grow_mode != "Off":
             if (
-                sampler_name != "euler"
+                sampler_name not in ("euler", "unipc2_bh2_logsnr", "unipc2_bh2_shifted")
                 or scheduler != "magi2_shifted"
                 or abs(video_shift - 7.0) > 1e-4
                 or abs(audio_shift - 3.0) > 1e-4
             ):
                 print(
-                    "⚠️ [班长·MAGI-2] 开启「低分起手加速(Grow)」需使用默认采样参数"
-                    "（euler / magi2_shifted / shift 7.0 & 3.0），已自动临时对齐以避免报错。"
+                    "⚠️ [班长·MAGI-2] 开启「低分起手加速(Grow)」需使用兼容采样参数"
+                    "（unipc2_bh2_logsnr 或 euler / magi2_shifted / shift 7.0 & 3.0），已自动临时对齐以避免报错。"
                 )
-                sampler_name = "euler"
+                if sampler_name not in ("euler", "unipc2_bh2_logsnr", "unipc2_bh2_shifted"):
+                    sampler_name = "unipc2_bh2_logsnr"
                 scheduler = "magi2_shifted"
                 video_shift = 7.0
                 audio_shift = 3.0
@@ -962,6 +963,11 @@ class BanZhang_MAGI2Studio:
         # 8.5 可选 Refiner 1 步高清放大精修（自动倍帧：12.5→25 / 25→50 fps + 自动分块防爆显存，声音原样保留）
         refiner_note = ""
         if bool(cfg.get("refiner_enable", False)):
+            # 长耗时采样期间若触发热重载，sys.modules 可能被清理；进入 Refiner 前毫秒级自愈重挂
+            mods = import_official_magi2()
+            paths_mod = mods["paths"]
+            pipeline_mod = mods["pipeline"]
+            nodes_mod = mods["nodes"]
             refiner_mod = mods.get("refiner")
             if refiner_mod is None:
                 raise RuntimeError("当前内置引擎缺少 Refiner 模块，无法启用精修。")
@@ -1063,7 +1069,9 @@ class BanZhang_MAGI2Studio:
             refiner_note = "已开启 ({}x{} @ {:g}fps, 耗时 {:.1f}s)".format(r_w, r_h, _out_fps, r_sec)
             print("✨ [班长·MAGI-2 Refiner] 精修完成（自动分块防爆显存），耗时 {:.1f}s".format(r_sec))
 
-        # 9. 解码（调用官方 MAGI2Decode）
+        # 9. 解码（调用官方 MAGI2Decode；先校验挂载防止热重载后延迟导入失效）
+        mods = import_official_magi2()
+        nodes_mod = mods["nodes"]
         decode_node = nodes_mod.MAGI2Decode()
         images, audio, fps_out = decode_node.decode(
             samples=samples_dict,

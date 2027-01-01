@@ -1296,9 +1296,10 @@ def sample_latents(
 
     from .entropack_ops import EntroPackMagi2Wrapper, is_entropack_dir
 
-    from . import mhc_cache
+    from . import mhc_cache, residual_step_cache
 
     _is_ep = is_entropack_dir(model_path)
+    _is_res_step_cache = cache_mode in residual_step_cache.VALID_MODES
     profile = model_bundle.get("experts_profile")
     if profile is not None:
         from .entropack_dynamic import is_dynamic_entropack_dir
@@ -1307,9 +1308,13 @@ def sample_latents(
         if is_dynamic_entropack_dir(model_path):
             raise ValueError("Experts profiles do not work with a folder that mixes several EntroPack sizes. Choose one EntroPack model.")
         profile.order = expert_order(model_path)
-    if _is_ep and cache_mode not in ("Off (Exact)", "mHC Cache"):
+    if _is_ep and cache_mode not in ("Off (Exact)", "mHC Cache") and not _is_res_step_cache:
         print("[MAGI2-W4A8] Balanced, Fast and Turbo do not work with EntroPack models: this video is made in Exact mode", flush=True)
         cache_mode = "Off (Exact)"
+    if not _is_ep and _is_res_step_cache:
+        print("[MAGI2-W4A8] 残差跳步开关仅面向 EntroPack 模型，已自动切回 Exact 全算模式。", flush=True)
+        cache_mode = "Off (Exact)"
+        _is_res_step_cache = False
     if cache_mode == "mHC Cache":
         mhc_cache.check_settings(_is_ep, use_native, eff_steps, batch_n, bool(small_steps), bool(loras), f"{sampler_name}, {scheduler}")
     if show_simulations and sim_cb is not None and not _is_ep:
@@ -1623,6 +1628,36 @@ def sample_latents(
             print(f"[MAGI2-W4A8] mHC Cache is off for this video: its copy needs {mhc_cache.copy_gb(tokens):.0f} GB more on the card, and together "
                   f"that is {memory_needed(tokens) + mhc_cache.copy_gb(tokens):.0f} of {free_gb:.0f} GB free. The video is made without it (Exact). "
                   "For the cache choose a smaller or shorter video, or fewer fps.", flush=True)
+    elif _is_res_step_cache:
+        _tok_est = max(seq_lens) if seq_lens else 0
+        from . import advisor as _advisor_rc
+        _, _free_ram_rc = _advisor_rc._detect_ram()
+        _ok_rc, _why_rc = residual_step_cache.check_eligibility(
+            is_entropack=_is_ep,
+            steps=eff_steps,
+            batch_n=batch_n,
+            grow=bool(small_steps),
+            has_lora=bool(loras),
+            tokens=_tok_est,
+            free_ram_gb=_free_ram_rc,
+        )
+        if _ok_rc:
+            _rc = residual_step_cache.ResidualStepCache(eff_steps, mode=cache_mode)
+            wrapper.residual_cache = _rc
+            _rc_bytes = residual_step_cache.estimated_ram_bytes(_tok_est)
+            if _rc_bytes > 0:
+                wrapper.keep_ram_free(_rc_bytes)
+            print(
+                f"[MAGI2-EntroPack] 已启用全层残差跳步：{_rc.plan_summary()} | "
+                f"CPU BF16 缓冲={_rc_bytes / (1024**3):.2f} GiB | 额外显存=0.00 GiB",
+                flush=True,
+            )
+        else:
+            print(f"[MAGI2-EntroPack] {_why_rc}", flush=True)
+            cache_mode = "Off (Exact)"
+            _is_res_step_cache = False
+            if _tel_obj is not None:
+                _tel_obj.speed_mode = "Exact"
     if joined:
         from .clips import JoinedClips
 

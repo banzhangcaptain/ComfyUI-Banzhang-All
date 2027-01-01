@@ -223,6 +223,50 @@ def _read_safetensors_header(path: Path) -> tuple[int, dict[str, Any], dict[str,
 LATER_STEPS = 3  # after the first step, look this many times further ahead: the disk then works while the card calculates
 
 
+def _compute_memory_streaming_profile(
+    ram_total_gib: float,
+    ram_avail_gib: float,
+    cpu_io_threads: int,
+) -> tuple[int, int, int, int, float]:
+    """First-principles adaptive RAM streaming & staging budget for any host (16G..256G+).
+
+    Returns ``(io_threads, prefetch_ahead, later_steps, staging_cap_bytes, reserve_gib)``:
+      - Bounds pinned/transient staging buffers so 16G/32G Windows hosts never exhaust
+        physical RAM + commit limit (preventing 0xC0000005 in concurrent DirectIO workers).
+      - Scales OS safety reserve smoothly (4.5 GiB on 16G .. 12.0 GiB on 128G+) instead of
+        wasting 20-28 GiB on large-RAM machines or starving 32G machines.
+    """
+    gib = 1 << 30
+    total = max(8.0, float(ram_total_gib))
+    avail = max(0.0, float(ram_avail_gib))
+    base_thr = max(2, int(cpu_io_threads))
+
+    if total <= 18.0 or avail < 10.0:
+        io_thr = min(base_thr, 4)
+        prefetch = 4
+        later = 1
+        staging_gib = 0.375
+    elif total <= 36.0 or avail < 26.0:
+        io_thr = min(base_thr, 8)
+        prefetch = 8
+        later = 1
+        staging_gib = 1.0
+    elif total <= 72.0 or avail < 56.0:
+        io_thr = min(base_thr, 12)
+        prefetch = 12
+        later = 2
+        staging_gib = 2.0
+    else:
+        io_thr = min(base_thr, 12)
+        prefetch = 16
+        later = LATER_STEPS
+        staging_gib = 3.5
+
+    os_safety_gib = max(4.5, min(12.0, total * 0.16))
+    reserve_gib = round(os_safety_gib + staging_gib + 1.0, 2)
+    return io_thr, prefetch, later, int(staging_gib * gib), reserve_gib
+
+
 def _plan_bytes(ct: Any) -> int:
     """Count the separate CUDA tables retained by EntroPack 0.1.10, excluding slab views."""
     layout = getattr(ct, "buffers", {}).get("layout")
@@ -252,6 +296,8 @@ class EntroPackSlabReader:
         pin_memory: bool = True,
         io_threads: int = 8,
         prefetch_ahead: int = 16,
+        later_steps: int = LATER_STEPS,
+        staging_cap_bytes: int = 0,
         enable_ping_pong: bool = True,
         cache_affinity_bias: float = 0.0,
         direct_io: bool = True,
@@ -273,6 +319,9 @@ class EntroPackSlabReader:
         self._queued: dict[str, int] = {}
         self._staging: list[Tensor] = []  # locked buffers for slabs that only pass through
         self._staging_made = 0
+        self._staging_bytes = 0
+        self._staging_cap_bytes = max(0, int(staging_cap_bytes))
+        self.later_steps = max(1, int(later_steps))
         self._leaving: list[tuple[Any, Tensor]] = []
         self.device = torch.device(device)
         self.ram_cache_bytes = max(0, int(ram_cache_bytes))
@@ -701,10 +750,13 @@ class EntroPackSlabReader:
                     if hot_map
                     else " | 首次运行(正在自动收集专家热度)"
                 )
+                planned_ram_gb = max(0.0, gb(self._order) - gb(self._plan.card) - gb(self._plan.disk))
+                eff_ram_gb = min(planned_ram_gb, self.ram_cache_bytes / (1024**3))
+                eff_disk_gb = max(0.0, gb(self._order) - gb(self._plan.card) - eff_ram_gb)
                 print(
-                    f"[MAGI2-EntroPack] The model is larger than its share of RAM: {gb(self._plan.card):.0f} GB stay on the card, "
-                    f"{gb(self._order) - gb(self._plan.card) - gb(self._plan.disk):.0f} GB in RAM, "
-                    f"{gb(self._plan.disk):.0f} GB are read from the disk in every step{hot_tag}",
+                    f"[MAGI2-EntroPack] The model is larger than its share of RAM: {gb(self._plan.card):.1f} GB stay on the card, "
+                    f"{eff_ram_gb:.1f} GB in RAM, "
+                    f"{eff_disk_gb:.1f} GB are read from the disk in every step{hot_tag}",
                     flush=True,
                 )
         return self._plan
@@ -738,9 +790,8 @@ class EntroPackSlabReader:
         return True
 
     def _look_ahead(self) -> int:
-        """How many slabs to read ahead. The first step also fills the memory, where a longer queue only made short videos
-        slower. In long ones the disk had nothing to do for half of that step, while the card calculated the attention."""
-        return self.prefetch_ahead * (LATER_STEPS if self._lap or self.long_video else 1)
+        """How many slabs to read ahead, bounded by the host's RAM-adaptive ``later_steps``."""
+        return self.prefetch_ahead * (self.later_steps if self._lap or self.long_video else 1)
 
     def begin_layer(self, li: int) -> bool:
         """Plan the memory and start reading for layer ``li``. False for a model without a known order."""
@@ -749,24 +800,40 @@ class EntroPackSlabReader:
         return first is not None and self._queue_ahead(first)
 
     def _staging_buffer(self, size: int) -> Tensor | None:
-        """A locked buffer to pass a slab through, or ``None`` when all are in use."""
-        with self._lock:
-            waiting = []
-            for event, raw in self._leaving:
-                if event.query():
-                    self._staging.append(raw)
-                else:
-                    waiting.append((event, raw))
-            self._leaving = waiting
-            for i, raw in enumerate(self._staging):
-                if raw.numel() >= size:
-                    return self._staging.pop(i)
-            if self._staging_made >= self._look_ahead() + 6:
-                return None
-            self._staging_made += 1
-        # As large as the largest slab of experts. The largest slab of all is 15 times larger and stays in RAM.
-        usual = max((n for key, n in self._size.items() if ".moe_mlp.W_" in key), default=0)
-        return self._alloc_exact_pinned((max(size, usual + 3 * 4096),), torch.uint8, pin_memory=True)
+        """A locked buffer to pass a slab through, or ``None`` when the bounded pool is full."""
+        for attempt in range(3):
+            with self._lock:
+                waiting = []
+                for event, raw in self._leaving:
+                    if event.query():
+                        self._staging.append(raw)
+                    else:
+                        waiting.append((event, raw))
+                self._leaving = waiting
+                for i, raw in enumerate(self._staging):
+                    if raw.numel() >= size:
+                        return self._staging.pop(i)
+                max_slots = max(4, self._look_ahead() + 4)
+                usual = max((n for key, n in self._size.items() if ".moe_mlp.W_" in key), default=0)
+                alloc_sz = max(size, usual + 3 * 4096)
+                over_slots = self._staging_made >= max_slots
+                over_bytes = self._staging_cap_bytes > 0 and (self._staging_bytes + alloc_sz > self._staging_cap_bytes)
+                if not over_slots and not over_bytes:
+                    self._staging_made += 1
+                    self._staging_bytes += alloc_sz
+                    break
+                has_leaving = bool(self._leaving)
+            if has_leaving and attempt < 2:
+                time.sleep(0.015)
+                continue
+            return None
+        try:
+            return self._alloc_exact_pinned((alloc_sz,), torch.uint8, pin_memory=True)
+        except BaseException:
+            with self._lock:
+                self._staging_made = max(0, self._staging_made - 1)
+                self._staging_bytes = max(0, self._staging_bytes - alloc_sz)
+            return None
 
     def _recycle(self, blob: Tensor, event=None) -> None:
         """Give the buffer of a slab back, once the copy to the card marked by ``event`` is over."""
@@ -812,13 +879,26 @@ class EntroPackSlabReader:
         staging = None
         if self.pin_memory and self._alloc_exact_pinned is not None:
             if keep:
-                raw = self._alloc_exact_pinned((size,), torch.uint8, pin_memory=True)
+                try:
+                    raw = self._alloc_exact_pinned((size,), torch.uint8, pin_memory=True)
+                except (MemoryError, RuntimeError):
+                    return None
             else:
                 raw = staging = self._staging_buffer(size)
                 if raw is None:
-                    raw = torch.empty(size, dtype=torch.uint8)
+                    # Guard against concurrent fallback allocations exhausting Windows commit limit (0xC0000005)
+                    avail_now = _available_ram_bytes()
+                    if avail_now > 0 and avail_now < (1536 << 20):
+                        return None
+                    try:
+                        raw = torch.empty(size, dtype=torch.uint8)
+                    except (MemoryError, RuntimeError):
+                        return None
         else:
-            raw = torch.empty(size, dtype=torch.uint8, pin_memory=self.pin_memory and keep)
+            try:
+                raw = torch.empty(size, dtype=torch.uint8, pin_memory=self.pin_memory and keep)
+            except (MemoryError, RuntimeError):
+                return None
         at = -raw.data_ptr() % page
         span = -(-(skip + nbytes) // page) * page
         view = memoryview(raw.numpy())[at : at + span]
@@ -967,6 +1047,15 @@ class EntroPackSlabReader:
             return existing
         if self._vram_used + nbytes > self.vram_cache_bytes:
             return blob_gpu
+        # Dynamic runtime VRAM safety watermark: never push free VRAM below 1.5 GiB
+        # even if background apps suddenly consume GPU memory mid-run.
+        if self.device.type == "cuda":
+            try:
+                free_v, _ = torch.cuda.mem_get_info(self.device)
+                if free_v - nbytes < (1536 << 20):
+                    return blob_gpu
+            except Exception:
+                pass
         try:
             kept = blob_gpu.clone()
             self._vram_cache[key] = kept
@@ -1453,6 +1542,7 @@ class EntroPackMagi2Wrapper:
     """
 
     stream_cache = None
+    residual_cache = None
     profile = None  # an ExpertsProfile or a ProfileRecorder
     _profile_ctx = None
 
@@ -1502,31 +1592,43 @@ class EntroPackMagi2Wrapper:
         reused = kept_ram.ep_slab_bytes(model_key)
         gib = 1 << 30
         requested = self.ram_cache_bytes
-        reserve_gib = 12.0 if requested else max(20.0, 0.22 * advisor._detect_ram()[0])
+        total_ram_gib = float(advisor._detect_ram()[0])
+        eff_io_thr, eff_prefetch, eff_later, eff_staging_cap, adaptive_reserve_gib = _compute_memory_streaming_profile(
+            total_ram_gib,
+            (available + reused) / gib,
+            self.hw.recommended_io_threads,
+        )
+        reserve_gib = adaptive_reserve_gib
         self._ram_reserve_bytes = int(reserve_gib * gib)
         safe_cap = max(0, available + reused - self._ram_reserve_bytes)
         self.ram_cache_bytes = min(requested, safe_cap) if requested else safe_cap
         mode = f"{requested / gib:.1f} GiB requested" if requested else "auto"
         print(
             f"[MAGI2-EntroPack] RAM check ({mode}): {available / gib:.1f} GiB available, "
-            f"{reused / gib:.1f} GiB reusable, {reserve_gib:.1f} GiB reserved, "
+            f"{reused / gib:.1f} GiB reusable, {reserve_gib:.1f} GiB reserved "
+            f"(staging<={eff_staging_cap / gib:.2f} GiB, prefetch={eff_prefetch}x{eff_later}, io={eff_io_thr} thr), "
             f"cache limit {self.ram_cache_bytes / gib:.1f} GiB",
             flush=True,
         )
         from .entropack_dynamic import DynamicEntroPackSlabReader, is_dynamic_entropack_dir
 
         reader_cls = DynamicEntroPackSlabReader if is_dynamic_entropack_dir(model_dir) else EntroPackSlabReader
-        self.reader = reader_cls(
+        reader_kw: dict[str, Any] = dict(
             model_dir=model_dir,
             device=self.device,
             ram_cache_bytes=self.ram_cache_bytes,
             vram_cache_bytes=self.vram_cache_bytes,
             pin_memory=(self.device.type == "cuda"),
-            io_threads=self.hw.recommended_io_threads,
+            io_threads=eff_io_thr,
             enable_ping_pong=(self.device.type == "cuda"),
             direct_io=direct_io,
             entropack_compute=entropack_compute,
         )
+        if reader_cls is EntroPackSlabReader:
+            reader_kw["prefetch_ahead"] = eff_prefetch
+            reader_kw["later_steps"] = eff_later
+            reader_kw["staging_cap_bytes"] = eff_staging_cap
+        self.reader = reader_cls(**reader_kw)
         compute_str = "INT8 (Fast)" if getattr(self.reader, "_use_int8", False) else "BF16 (Exact)"
         if getattr(self.reader, "_compact_kernel", None) is not None:
             compute_str = "INT8 (Compact E8)"
@@ -1536,7 +1638,7 @@ class EntroPackMagi2Wrapper:
             f"compute={compute_str} | "
             f"VRAM_cache={self.vram_cache_bytes / (1024**3):.1f} GiB (compressed) | "
             f"RAM_cache={self.ram_cache_bytes / (1024**3):.1f} GiB | "
-            f"SSD_io={self.hw.recommended_io_threads} thr | ping_pong={self.reader.enable_ping_pong} | "
+            f"SSD_io={eff_io_thr} thr | ping_pong={self.reader.enable_ping_pong} | "
             f"INT8_TC={self.hw.supports_int8_tc} FP8_TC={self.hw.supports_fp8_tc}",
             flush=True,
         )
@@ -1773,6 +1875,16 @@ class EntroPackMagi2Wrapper:
                 def _wrapped(*args, **kwargs):
                     if self.interrupt_cb is not None:
                         self.interrupt_cb()
+                    rcache = self.residual_cache
+                    if rcache is not None:
+                        if idx == 0:
+                            rcache.begin_step(self._step_idx, args[0])
+                        if rcache.is_skipping(self._step_idx):
+                            if idx == total - 1:
+                                self._step_idx += 1
+                            if self.layer_progress_cb is not None:
+                                self.layer_progress_cb(idx + 1, total)
+                            return args[0]
                     cache = self.stream_cache
                     middle = 0 < idx < total - 1
                     if cache is not None and idx == 0:
@@ -1785,7 +1897,8 @@ class EntroPackMagi2Wrapper:
                             self.layer_progress_cb(idx + 1, total)
                         return args[0]
                     if idx == 0:
-                        self.reader.prefetch_next_step = self._step_idx + 1 < self.total_steps
+                        _next_skip = rcache is not None and rcache.will_skip(self._step_idx + 1)
+                        self.reader.prefetch_next_step = (self._step_idx + 1 < self.total_steps) and not _next_skip
                     if self.telemetry.enabled and idx == 0:
                         self._step_t0 = time.perf_counter()
                         self.telemetry.begin_step(self._step_idx + 1)
@@ -1821,6 +1934,8 @@ class EntroPackMagi2Wrapper:
                             ram_hits=st["ram_hits"],
                             ssd_reads=st["ssd_reads"],
                         )
+                    if rcache is not None and idx == total - 1:
+                        rcache.end_step(self._step_idx, res)
                     if self.telemetry.enabled and idx == total - 1 and self._step_t0 > 0.0:
                         st = self._step_stats()
                         self.telemetry.add(
@@ -1883,5 +1998,7 @@ class EntroPackMagi2Wrapper:
     def close(self) -> None:
         if self.stream_cache is not None:
             self.stream_cache.clear()
+        if self.residual_cache is not None:
+            self.residual_cache.clear()
         self._lora_map.clear()
         self.reader.close()

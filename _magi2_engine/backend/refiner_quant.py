@@ -1,5 +1,7 @@
 """Weight-only INT8 ConvRot for the MAGI-2 Preview refiner."""
 
+import importlib.util
+from pathlib import Path
 import torch
 import torch.nn.functional as F
 
@@ -9,11 +11,39 @@ ROT = 256
 GROUP = 64
 ROWS = 4096
 
+try:
+    from .w4a8_ops import rotate_groups as _ROTATE_GROUPS
+except Exception:
+    _ROTATE_GROUPS = None
+
+
+def _resolve_rotate_groups():
+    global _ROTATE_GROUPS
+    if _ROTATE_GROUPS is not None:
+        return _ROTATE_GROUPS
+    try:
+        from .w4a8_ops import rotate_groups as _rg
+        _ROTATE_GROUPS = _rg
+        return _ROTATE_GROUPS
+    except Exception:
+        # 热重载清空父包 sys.modules 时，先通过同仓库自适应加载器重新挂载 _bz_magi2_engine，再取 rotate_groups
+        import importlib
+        import sys
+
+        repo_root = str(Path(__file__).resolve().parents[2])
+        if repo_root not in sys.path:
+            sys.path.insert(0, repo_root)
+        from core.magi2_adaptive import import_official_magi2
+
+        mods = import_official_magi2()
+        w4a8_mod = importlib.import_module(mods["pkg_name"] + ".backend.w4a8_ops")
+        _ROTATE_GROUPS = w4a8_mod.rotate_groups
+        return _ROTATE_GROUPS
+
 
 def _rotate(x):
     # The existing normalized H4 Kronecker transform is symmetric and self-inverse.
-    from .w4a8_ops import rotate_groups
-    return rotate_groups(x, ROT)
+    return _resolve_rotate_groups()(x, ROT)
 
 
 @torch.no_grad()

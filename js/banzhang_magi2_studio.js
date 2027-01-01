@@ -144,13 +144,13 @@ const DEFAULT_CFG = {
     seconds: 5,
     fps_mode: "12.5",
     fps: 12.5,
-    speed_preset: "fast6",
-    steps: 6,
+    speed_preset: "fast8",
+    steps: 8,
     seed: -1,
     strategy: "balanced",
     extra_dir: "",
     model: "",
-    lora: "auto",
+    lora: "none",
     lora_strength: 1.0,
     skip_layers: "auto",
     text_encoder: "auto",
@@ -167,7 +167,7 @@ const DEFAULT_CFG = {
     tile_size: -1,
     attention_backend: "Auto",
     entropack_compute: "Auto",
-    sampler_name: "euler",
+    sampler_name: "unipc2_bh2_logsnr",
     scheduler: "magi2_shifted",
     speed_mode: "Exact",
     top_k: 8,
@@ -1292,9 +1292,9 @@ function buildStudioUI(node) {
                     </div>
                 </div>
                 <div class="bzm-seg" data-ref="quickSceneChips">
-                    <button type="button" class="bzm-seg-btn" data-scene="fast_preview" title="6步 + 两段渐进低分起手加速">⚡ 极速出片</button>
-                    <button type="button" class="bzm-seg-btn" data-scene="hd_refiner" title="6步 + 1步高清精修（12.5→25fps ~2.1x）">🎬 高清精修</button>
-                    <button type="button" class="bzm-seg-btn" data-scene="native_hq" title="16步无 LoRA 纯底模精绘">💎 原生精绘</button>
+                    <button type="button" class="bzm-seg-btn" data-scene="fast_preview" title="官方 6 步加速配方 + 1步高清精修：6步 + DMD2 LoRA (强度1.0/auto跳层) + euler + magi2_shifted + Refiner（12.5→25fps ~2.1x）">⚡ 极速出片</button>
+                    <button type="button" class="bzm-seg-btn" data-scene="hd_refiner" title="8步免 LoRA + 1步高清精修（12.5→25fps ~2.1x）">🎬 高清精修</button>
+                    <button type="button" class="bzm-seg-btn" data-scene="native_hq" title="官方最佳画质：16步免 LoRA + unipc2_bh2_logsnr">💎 原生精绘</button>
                 </div>
             </div>
         </div>
@@ -1498,10 +1498,13 @@ function buildStudioUI(node) {
                     <div class="bzm-field"><label>调度器 (Scheduler)</label><select class="bzm-select" data-ref="schedSel"></select></div>
                     <div class="bzm-field"><label>步间速度模式 (speed_mode)</label>
                         <select class="bzm-select" data-ref="speedModeSel">
-                            <option value="Exact">Exact (6步LoRA必选)</option>
-                            <option value="Balanced (1.5x)">Balanced (1.5x)</option>
-                            <option value="Fast (1.5x)">Fast (1.5x)</option>
-                            <option value="Turbo (1.9x)">Turbo (1.9x)</option>
+                            <option value="Exact">Exact (官方默认全算)</option>
+                            <option value="Step Cache Conservative (EntroPack)">残差跳步 · 保守保真 (EntroPack, 8/16步免LoRA, 省~25%)</option>
+                            <option value="Step Cache Fast (EntroPack)">残差跳步 · 均衡提速 (EntroPack, 8/16步免LoRA, 省~37%)</option>
+                            <option value="mHC Cache (EntroPack, experimental)">mHC Cache (EntroPack 实验加速)</option>
+                            <option value="Balanced (1.5x)">Balanced (1.5x, 非EntroPack)</option>
+                            <option value="Fast (1.5x)">Fast (1.5x, 非EntroPack)</option>
+                            <option value="Turbo (1.9x)">Turbo (1.9x, 非EntroPack)</option>
                         </select>
                     </div>
                     <div class="bzm-field"><label>LoRA 跳过层 (skip_layers)</label><input type="text" class="bzm-text" data-ref="skipLayersInput" placeholder="auto"></div>
@@ -1733,11 +1736,12 @@ function buildStudioUI(node) {
 
         // 反显匹配的场景预设卡
         let activeScene = "";
-        if (refOn && Number(cfg.steps) <= 8 && (cfg.grow || "Off") === "Off") {
-            activeScene = "hd_refiner";
-        } else if (!refOn && Number(cfg.steps) <= 8 && (cfg.grow || "Off") !== "Off") {
+        const noLora = !cfg.lora || cfg.lora === "none";
+        if (refOn && Number(cfg.steps) <= 7 && !noLora && (cfg.grow || "Off") === "Off") {
             activeScene = "fast_preview";
-        } else if (!refOn && Number(cfg.steps) >= 14 && (cfg.lora === "none" || !cfg.lora)) {
+        } else if (refOn && Number(cfg.steps) <= 10 && noLora && (cfg.grow || "Off") === "Off") {
+            activeScene = "hd_refiner";
+        } else if (!refOn && Number(cfg.steps) >= 14 && noLora) {
             activeScene = "native_hq";
         }
         refs.quickSceneChips.querySelectorAll("button").forEach((b) => {
@@ -2013,13 +2017,13 @@ function buildStudioUI(node) {
         const v = parseInt(refs.stepsNum.value, 10);
         if (!isNaN(v) && v >= 1 && v <= 32) {
             cfg.steps = v;
-            cfg.speed_preset = v === 6 ? "fast6" : v === 10 ? "mid10" : v === 16 ? "hq16" : "custom";
+            cfg.speed_preset = v === 6 ? "fast6" : v === 8 ? "fast8" : v === 16 ? "hq16" : "custom";
             saveState(node);
         }
     };
     refs.stepsNum.onchange = () => {
-        cfg.steps = Math.max(1, Math.min(32, parseInt(refs.stepsNum.value, 10) || 6));
-        cfg.speed_preset = cfg.steps === 6 ? "fast6" : cfg.steps === 10 ? "mid10" : cfg.steps === 16 ? "hq16" : "custom";
+        cfg.steps = Math.max(1, Math.min(32, parseInt(refs.stepsNum.value, 10) || 8));
+        cfg.speed_preset = cfg.steps === 6 ? "fast6" : cfg.steps === 8 ? "fast8" : cfg.steps === 16 ? "hq16" : "custom";
         syncUIFromCfg();
         saveState(node);
     };
@@ -2084,34 +2088,44 @@ function buildStudioUI(node) {
         syncNodeSize(node);
     };
 
-    // 一键场景卡（左栏快捷按钮与高级区场景卡共用同一套逻辑）
+    // 一键场景卡（极速=官方6步DMD2 LoRA+Refiner 1步高清放大；高清精修=8步免LoRA+Refiner；原生精绘=16步免LoRA）
     function applyScenePreset(sc) {
         if (sc === "fast_preview") {
             cfg.speed_preset = "fast6";
             cfg.steps = 6;
-            cfg.speed_mode = "Exact";
-            cfg.grow = "2 sizes";
-            cfg.refiner_enable = false;
-            if ((!cfg.lora || cfg.lora === "none") && node._bzDefaultLora && node._bzDefaultLora !== "none") {
-                cfg.lora = node._bzDefaultLora;
-                refs.loraSel.value = cfg.lora;
-            }
-        } else if (sc === "hd_refiner") {
-            cfg.speed_preset = "fast6";
-            cfg.steps = 6;
+            cfg.sampler_name = "euler";
+            cfg.scheduler = "magi2_shifted";
+            cfg.video_shift = 7.0;
+            cfg.audio_shift = 3.0;
             cfg.speed_mode = "Exact";
             cfg.grow = "Off";
             cfg.refiner_enable = true;
             cfg.fps = 12.5;
             cfg.fps_mode = "12.5";
+            cfg.lora_strength = 1.0;
+            cfg.skip_layers = "auto";
             if ((!cfg.lora || cfg.lora === "none") && node._bzDefaultLora && node._bzDefaultLora !== "none") {
                 cfg.lora = node._bzDefaultLora;
                 refs.loraSel.value = cfg.lora;
             }
+        } else if (sc === "hd_refiner") {
+            cfg.speed_preset = "fast8";
+            cfg.steps = 8;
+            cfg.sampler_name = "unipc2_bh2_logsnr";
+            cfg.scheduler = "magi2_shifted";
+            if (!String(cfg.speed_mode || "").startsWith("Step Cache ")) cfg.speed_mode = "Exact";
+            cfg.grow = "Off";
+            cfg.refiner_enable = true;
+            cfg.fps = 12.5;
+            cfg.fps_mode = "12.5";
+            cfg.lora = "none";
+            refs.loraSel.value = "none";
         } else if (sc === "native_hq") {
             cfg.speed_preset = "hq16";
             cfg.steps = 16;
-            cfg.speed_mode = "Balanced (1.5x)";
+            cfg.sampler_name = "unipc2_bh2_logsnr";
+            cfg.scheduler = "magi2_shifted";
+            if (!String(cfg.speed_mode || "").startsWith("Step Cache ")) cfg.speed_mode = "Exact";
             cfg.grow = "Off";
             cfg.refiner_enable = false;
             cfg.lora = "none";
@@ -2157,9 +2171,9 @@ function buildStudioUI(node) {
     refs.resetExpBtn.onclick = () => {
         cfg.manual_hw = false;
         cfg.attention_backend = "Auto";
-        cfg.sampler_name = "euler";
+        cfg.sampler_name = "unipc2_bh2_logsnr";
         cfg.scheduler = "magi2_shifted";
-        cfg.speed_mode = cfg.steps <= 10 ? "Exact" : "Balanced (1.5x)";
+        cfg.speed_mode = "Exact";
         cfg.skip_layers = "auto";
         cfg.video_shift = 7.0;
         cfg.audio_shift = 3.0;
@@ -2389,8 +2403,11 @@ function buildStudioUI(node) {
                 cfg.model = models.defaults.model;
                 modelChanged = true;
             }
-            if (cfg.lora === "auto" || (cfg.lora && cfg.lora !== "none" && !loraVals.has(cfg.lora)) || (forcePreferExt && extHasLora)) {
-                cfg.lora = node._bzDefaultLora;
+            if (cfg.lora === "auto") {
+                cfg.lora = "none";
+                modelChanged = true;
+            } else if (cfg.lora && cfg.lora !== "none" && !loraVals.has(cfg.lora)) {
+                cfg.lora = extHasLora && forcePreferExt ? node._bzDefaultLora : "none";
                 modelChanged = true;
             }
             const resetIfInvalid = (key, opts) => {

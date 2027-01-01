@@ -37,13 +37,20 @@ def find_official_plugin_dir():
 
 
 def _is_cache_alive():
-    """校验缓存中的官方模块及其根包是否仍完整存在于 sys.modules（防止热重载清理后出现假命中）。"""
+    """校验缓存中的官方模块及其根包/祖先包是否仍完整存在于 sys.modules（防止热重载清理后出现假命中）。"""
     if not _MAGI2_MOD_CACHE.get("loaded"):
         return False
     pkg_name = _MAGI2_MOD_CACHE.get("pkg_name")
     pkg_obj = _MAGI2_MOD_CACHE.get("pkg")
     if not pkg_name or sys.modules.get(pkg_name) is not pkg_obj:
         return False
+    # 校验所有祖先包前缀均存在于 sys.modules，防止延迟相对导入触发 ModuleNotFoundError
+    if "." in pkg_name:
+        parts = pkg_name.split(".")
+        for i in range(1, len(parts)):
+            ancestor = ".".join(parts[:i])
+            if ancestor not in sys.modules:
+                return False
     checks = (
         (pkg_name + ".nodes", _MAGI2_MOD_CACHE.get("nodes")),
         (pkg_name + ".backend.paths", _MAGI2_MOD_CACHE.get("paths")),
@@ -53,6 +60,11 @@ def _is_cache_alive():
         if mod_obj is None or sys.modules.get(mod_key) is not mod_obj:
             return False
     if (pkg_name + ".backend") not in sys.modules:
+        return False
+    if (pkg_name + ".backend.w4a8_ops") not in sys.modules:
+        return False
+    ref_obj = _MAGI2_MOD_CACHE.get("refiner")
+    if ref_obj is not None and sys.modules.get(pkg_name + ".backend.refiner") is not ref_obj:
         return False
     return True
 
@@ -118,50 +130,22 @@ def import_official_magi2():
             "未检测到 MAGI-2 推理内核（_magi2_engine 目录缺失）。请确认班长全家桶文件完整。"
         )
 
-    # 0. 优先：如果是本插件内置的 _magi2_engine 且当前在包上下文中，直接走原生相对导入（最稳、天然支持热重载）
+    # 0. 内置 _magi2_engine 统一挂载到独立纯合法顶层包名 "_bz_magi2_engine"：
+    #    绝不继承 ComfyUI 以绝对路径作为插件根包名（如 "K:\\...\\ComfyUI-Banzhang-All"），
+    #    彻底避免热重载或延迟相对导入（如 from .attention import ...）时因父包名失效报 ModuleNotFoundError。
     builtin_dir = Path(__file__).resolve().parent.parent / "_magi2_engine"
-    if __package__ and plugin_dir.resolve() == builtin_dir.resolve():
-        parent_pkg = __package__.rsplit(".", 1)[0] if "." in __package__ else ""
-        engine_pkg_name = (parent_pkg + "._magi2_engine") if parent_pkg else "_magi2_engine"
-        try:
-            engine_pkg = importlib.import_module(engine_pkg_name)
-            paths_mod = importlib.import_module(engine_pkg_name + ".backend.paths")
-            pipeline_mod = importlib.import_module(engine_pkg_name + ".backend.pipeline")
-            nodes_mod = importlib.import_module(engine_pkg_name + ".nodes")
-            advisor_mod = None
-            try:
-                advisor_mod = importlib.import_module(engine_pkg_name + ".backend.advisor")
-            except Exception:
-                advisor_mod = None
-            refiner_mod = None
-            try:
-                refiner_mod = importlib.import_module(engine_pkg_name + ".backend.refiner")
-            except Exception:
-                refiner_mod = None
-            _MAGI2_MOD_CACHE.update({
-                "loaded": True,
-                "pkg_name": engine_pkg_name,
-                "pkg": engine_pkg,
-                "plugin_dir": plugin_dir,
-                "paths": paths_mod,
-                "pipeline": pipeline_mod,
-                "nodes": nodes_mod,
-                "advisor": advisor_mod,
-                "refiner": refiner_mod,
-            })
+    is_builtin_engine = plugin_dir.resolve() == builtin_dir.resolve()
+
+    # 1. 仅对外部官方 MAGI-2-ComfyUI 目录，优先复用 ComfyUI 宿主已加载的包
+    if not is_builtin_engine:
+        host_bundle = _find_host_loaded_magi2(plugin_dir)
+        if host_bundle is not None:
+            _MAGI2_MOD_CACHE.update(host_bundle)
             return _MAGI2_MOD_CACHE
-        except Exception:
-            pass
 
-    # 1. 其次：复用 ComfyUI 宿主已经加载好的官方 MAGI-2-ComfyUI 包
-    host_bundle = _find_host_loaded_magi2(plugin_dir)
-    if host_bundle is not None:
-        _MAGI2_MOD_CACHE.update(host_bundle)
-        return _MAGI2_MOD_CACHE
-
-    # 2. 兜底：宿主尚未加载时，以独立命名空间包加载，并在重建前清理残缺旧条目
-    pkg_name = "_bz_official_magi2_pkg"
-    if pkg_name not in sys.modules:
+    # 2. 独立顶层命名空间包加载（内置引擎用 "_bz_magi2_engine"，外部回退用 "_bz_official_magi2_pkg"）
+    pkg_name = "_bz_magi2_engine" if is_builtin_engine else "_bz_official_magi2_pkg"
+    if pkg_name not in sys.modules or not getattr(sys.modules.get(pkg_name), "__path__", None):
         for stale_key in [
             k for k in list(sys.modules.keys())
             if k == pkg_name or k.startswith(pkg_name + ".")
@@ -169,29 +153,36 @@ def import_official_magi2():
             sys.modules.pop(stale_key, None)
 
         init_py = plugin_dir / "__init__.py"
-        spec = importlib.util.spec_from_file_location(
-            pkg_name,
-            str(init_py),
-            submodule_search_locations=[str(plugin_dir)],
-        )
-        if spec is None or spec.loader is None:
-            raise RuntimeError("无法为 MAGI-2-ComfyUI 构建模块加载规范。")
-        pkg = importlib.util.module_from_spec(spec)
+        if init_py.is_file():
+            spec = importlib.util.spec_from_file_location(
+                pkg_name,
+                str(init_py),
+                submodule_search_locations=[str(plugin_dir)],
+            )
+            if spec is None or spec.loader is None:
+                raise RuntimeError("无法为 MAGI-2 推理内核构建模块加载规范。")
+            pkg = importlib.util.module_from_spec(spec)
+        else:
+            spec = importlib.machinery.ModuleSpec(pkg_name, None, is_package=True)
+            spec.submodule_search_locations = [str(plugin_dir)]
+            pkg = importlib.util.module_from_spec(spec)
+        pkg.__path__ = [str(plugin_dir)]
+        pkg.__package__ = pkg_name
         sys.modules[pkg_name] = pkg
-        # 不直接 exec __init__.py 以免重复注册节点，仅作为命名空间包挂载子模块
+        # 不直接 exec 顶层 __init__.py 以免重复注册节点，仅作为包根承载子模块
 
     def _load_sub(rel_mod):
         full = pkg_name + "." + rel_mod
         if full in sys.modules:
             return sys.modules[full]
         parts = rel_mod.split(".")
-        # 确保中间包已挂载
+        # 确保中间包已挂载且 __path__ / submodule_search_locations 完整，支持运行时延迟相对导入
         cur_pkg = pkg_name
         cur_dir = plugin_dir
         for p in parts[:-1]:
             cur_pkg = cur_pkg + "." + p
             cur_dir = cur_dir / p
-            if cur_pkg not in sys.modules:
+            if cur_pkg not in sys.modules or not getattr(sys.modules.get(cur_pkg), "__path__", None):
                 sub_init = cur_dir / "__init__.py"
                 if sub_init.is_file():
                     sub_spec = importlib.util.spec_from_file_location(
@@ -200,13 +191,16 @@ def import_official_magi2():
                         submodule_search_locations=[str(cur_dir)],
                     )
                     sub_mod = importlib.util.module_from_spec(sub_spec)
+                    sub_mod.__path__ = [str(cur_dir)]
+                    sub_mod.__package__ = cur_pkg
                     sys.modules[cur_pkg] = sub_mod
                     sub_spec.loader.exec_module(sub_mod)
                 else:
-                    ns_mod = importlib.util.module_from_spec(
-                        importlib.machinery.ModuleSpec(cur_pkg, None, is_package=True)
-                    )
+                    ns_spec = importlib.machinery.ModuleSpec(cur_pkg, None, is_package=True)
+                    ns_spec.submodule_search_locations = [str(cur_dir)]
+                    ns_mod = importlib.util.module_from_spec(ns_spec)
                     ns_mod.__path__ = [str(cur_dir)]
+                    ns_mod.__package__ = cur_pkg
                     sys.modules[cur_pkg] = ns_mod
 
         target_file = plugin_dir.joinpath(*parts).with_suffix(".py")
@@ -231,6 +225,12 @@ def import_official_magi2():
         refiner_mod = _load_sub("backend.refiner")
     except Exception:
         refiner_mod = None
+    # 预加载 Refiner 运行期依赖子模块，避免 20+ 分钟采样后延迟相对导入因热重载清包报错
+    for _pre_mod in ("backend.w4a8_ops", "backend.pread_safetensors", "backend.refiner_quant"):
+        try:
+            _load_sub(_pre_mod)
+        except Exception:
+            pass
 
     _MAGI2_MOD_CACHE.update({
         "loaded": True,
@@ -784,8 +784,11 @@ def probe_hardware(extra_dir=""):
     }
 
 
-def estimate_compute_vram_gb(width, height, seconds, fps, batch_size=1):
-    """估算当前画幅与时长在 MAGI-2 DiT 采样阶段需要的计算显存（GiB）。"""
+def estimate_compute_vram_gb(width, height, seconds, fps, batch_size=1, attention_backend="Auto"):
+    """估算当前画幅与时长在 MAGI-2 DiT 采样阶段需要的计算显存（GiB）。
+    区分现代低显存注意力（Mamad / Sage / Sol Sparse / Flash H8）与默认全量注意力，
+    避免高估 5~6 GiB 导致 24G+ 显卡缓存吃不满。
+    """
     w = max(64, int(width))
     h = max(64, int(height))
     sec = max(0.04, float(seconds))
@@ -796,8 +799,15 @@ def estimate_compute_vram_gb(width, height, seconds, fps, batch_size=1):
     v_tokens = (w // 16) * (h // 16) * t_lat
     a_tokens = max(1, int(math.ceil(sec * 25.0)))
     total_tokens = v_tokens + a_tokens
-    # 与官方 pipeline.py 3.5 + tokens/1000 * 0.21 保持同量级
-    compute_gb = 3.5 + (total_tokens / 1000.0) * (0.21 + 0.10 * (bs - 1))
+
+    attn_key = str(attention_backend or "Auto")
+    low_mem_attn = attn_key in ("Mamad Attention", "SageAttention", "Sol Sparse", "Flash H8", "Spark")
+    if low_mem_attn:
+        # 经 RTX 3090 实测校准：736x416 10s (含参考图 44.4k tokens) 非缓存 PyTorch 峰值 11.55 GiB
+        compute_gb = 4.2 + (total_tokens / 1000.0) * (0.185 + 0.08 * (bs - 1))
+    else:
+        # 默认全量注意力保持保守估算
+        compute_gb = 4.5 + (total_tokens / 1000.0) * (0.24 + 0.10 * (bs - 1))
     return round(compute_gb, 2)
 
 
@@ -812,10 +822,11 @@ def compute_adaptive_plan(
     is_entropack=False,
 ):
     """
-    千卡自适应调度公式：
-    根据真实空闲显存、系统可用内存、GPU SM 架构和本次分辨率/时长，
+    千卡自适应调度公式（第一性原理全硬件闭环）：
+    根据真实空闲显存、系统可用内存、GPU SM 架构、注意力后端和本次分辨率/时长，
     动态给出最优 VRAM 缓存、RAM 缓存、experts_per_batch、token_chunk、tile_size 与注意力后端。
-    对 EntroPack 模型自动预留解包缓冲区显存护盾，避免爆显存。
+    既保证 8G/12G/16G 显卡与 16G/32G 内存绝不爆显存/内存、24G 显卡绝不触发 Windows WDDM 共享显存溢出，
+    又让 24G/32G/48G/80G 显卡与 64G/128G 内存充分吃满。
     """
     vram_total = float(hw.get("vram_total_gb") or 0.0)
     vram_free = float(hw.get("vram_free_gb") or 0.0)
@@ -824,49 +835,83 @@ def compute_adaptive_plan(
     sm_major = int(hw.get("sm_major") or 0)
     attn_info = hw.get("attention") or {}
 
-    compute_gb = estimate_compute_vram_gb(width, height, seconds, fps, batch_size)
+    # 0. 先择优确定注意力后端（用于精准估算激活显存峰值）
+    if attn_info.get("mamad"):
+        rec_attn = "Mamad Attention"
+    elif sm_major >= 8 and attn_info.get("sage"):
+        rec_attn = "SageAttention"
+    elif sm_major >= 8 and attn_info.get("sol_sparse"):
+        rec_attn = "Sol Sparse"
+    elif sm_major >= 8 and attn_info.get("flash"):
+        rec_attn = "Flash H8"
+    else:
+        rec_attn = "Default"
+
+    compute_gb = estimate_compute_vram_gb(
+        width, height, seconds, fps, batch_size, attention_backend=rec_attn
+    )
+
+    # WDDM 防溢出基准护盾：Windows 下超过物理显存 ~90% 会静默落入共享显存（速度暴跌 6~10 倍）
+    if os.name == "nt":
+        wddm_base = max(2.0, min(4.5, vram_total * 0.12)) if vram_total >= 14.0 else 1.8
+    else:
+        wddm_base = max(1.6, min(3.5, vram_total * 0.08)) if vram_total >= 14.0 else 1.4
+
+    # 与底层 entropack_ops._compute_memory_streaming_profile 对齐的动态系统保留公式
+    # 额外为 OS 页面缓存 + Qwen/ComfyUI 残留留出安全余量，避免 32G 内存机器跌破 4G 引发分页抖动
+    if ram_total <= 18.0 or ram_free < 10.0:
+        staging_est_gb = 0.375
+    elif ram_total <= 36.0 or ram_free < 26.0:
+        staging_est_gb = 1.0
+    elif ram_total <= 72.0 or ram_free < 56.0:
+        staging_est_gb = 2.0
+    else:
+        staging_est_gb = 3.5
+    base_os_reserve = max(6.5, min(14.0, ram_total * 0.24)) + staging_est_gb + 2.5
 
     if strategy == "conservative":
-        vram_shield = 3.5 if vram_total >= 16.0 else 2.2
-        ram_reserve = max(12.0, ram_total * 0.30)
+        vram_shield = max(wddm_base + 1.2, 3.6 if vram_total >= 16.0 else 2.4)
+        ram_reserve = base_os_reserve + (2.0 if ram_total >= 32.0 else 1.5)
         epb_cap = 64
         chunk_cap = 1024
     elif strategy == "aggressive":
-        vram_shield = 1.6 if vram_total >= 16.0 else 1.2
-        ram_reserve = max(6.5, ram_total * 0.16)
+        vram_shield = max(wddm_base - 0.5, 2.0 if vram_total >= 16.0 else 1.5)
+        ram_reserve = max(6.8, base_os_reserve - (2.5 if ram_total >= 24.0 else 1.5))
         epb_cap = 128
         chunk_cap = 2048
     else:
         # balanced：智能满载（推荐）
-        vram_shield = 2.5 if vram_total >= 16.0 else 1.8
-        ram_reserve = max(8.5, ram_total * 0.22)
+        vram_shield = max(wddm_base + 0.3, 2.5 if vram_total >= 16.0 else 1.8)
+        ram_reserve = max(7.2, base_os_reserve - (1.0 if ram_total >= 24.0 else 0.5))
         epb_cap = 128
         chunk_cap = 2048
 
-    # EntroPack 需要额外约 4.2~6.5 GiB GPU 解包工作区（对齐官方 pipeline.py -5.5 GiB 基线）
+    # EntroPack 需额外 GPU 解包工作区 + CUDA 分配器碎片护盾（防 Windows WDDM 共享显存静默降速）
     if is_entropack:
         if strategy == "conservative":
-            vram_shield = max(vram_shield, 6.5 if vram_total >= 16.0 else 4.5)
+            vram_shield = max(vram_shield, wddm_base + (2.4 if vram_total >= 16.0 else 1.6))
         elif strategy == "aggressive":
-            vram_shield = max(vram_shield, 4.5 if vram_total >= 16.0 else 3.5)
+            vram_shield = max(vram_shield, wddm_base - (0.25 if vram_total >= 16.0 else 0.1))
         else:
-            vram_shield = max(vram_shield, 5.5 if vram_total >= 16.0 else 4.0)
+            vram_shield = max(vram_shield, wddm_base + (0.9 if vram_total >= 16.0 else 0.7))
 
-    # 1. 显存权重缓存预算（动态公式，解决 24G 卡锁死 7G 与低显存不弹性问题）
+    # 1. 显存权重缓存预算（动态闭环公式：低卡保算力不爆，大卡充分吃满至 90 GiB）
     raw_vram_cache = vram_free - compute_gb - vram_shield
-    if vram_total < 14.0:
-        # 8G / 12G 显卡优先保算力不爆显存
-        vram_cache_gb = max(0.0, round(min(raw_vram_cache, 2.0), 1))
+    if vram_total < 10.0:
+        # 8G 显卡全力保计算显存不爆
+        vram_cache_gb = 0.0
+    elif vram_total < 14.0:
+        # 12G 显卡允许少量安全热缓存（最多 2.5 GiB），长视频自动收缩至 0
+        vram_cache_gb = max(0.0, round(min(raw_vram_cache, 2.5), 1))
     else:
-        # 上限 78 GiB（与官方 80G 卡一致）
-        vram_cache_gb = max(0.0, round(min(raw_vram_cache, 78.0), 1))
+        # 16G/24G/32G/48G/80G/96G 显卡动态吃满，留足 vram_shield 安全垫
+        vram_cache_gb = max(0.0, round(min(raw_vram_cache, 90.0), 1))
 
-    # 2. 系统内存权重缓存预算（解决 32G 内存原版减 20G 归零痛点）
+    # 2. 系统内存权重缓存预算（与底层 entropack_ops 闭环对齐，16G 防抖、32G 吃满不崩、64G/128G 不浪费）
     if ram_total < 20.0:
-        # 16G 内存仅留极少或 0 缓存，防止系统虚拟内存抖动
-        ram_cache_gb = max(0.0, round(min(ram_free - 8.5, 2.0), 1))
+        ram_cache_gb = max(0.0, round(min(ram_free - ram_reserve, 3.5), 1))
     else:
-        ram_cache_gb = max(0.0, round(min(ram_free - ram_reserve, 128.0), 1))
+        ram_cache_gb = max(0.0, round(min(ram_free - ram_reserve, 160.0), 1))
 
     # 3. 专家批次与 token 分块
     headroom = vram_free - compute_gb - vram_cache_gb
@@ -887,18 +932,6 @@ def compute_adaptive_plan(
         tile_size = 512
     else:
         tile_size = 256
-
-    # 5. 注意力后端自动择优：优先 Mamad Attention（内置预编译 INT8，2.6~2.9x 提速且零外部依赖）
-    if attn_info.get("mamad"):
-        rec_attn = "Mamad Attention"
-    elif sm_major >= 8 and attn_info.get("sage"):
-        rec_attn = "SageAttention"
-    elif sm_major >= 8 and attn_info.get("sol_sparse"):
-        rec_attn = "Sol Sparse"
-    elif sm_major >= 8 and attn_info.get("flash"):
-        rec_attn = "Flash H8"
-    else:
-        rec_attn = "Default"
 
     # 5.5 EntroPack 专家计算精度自动择优：RTX 40/50 系 (SM 8.9+) 优先 INT8 (Fast) 提速 15%~33%；其余卡保持 BF16 (Exact)
     sm_minor = int(hw.get("sm_minor") or 0)

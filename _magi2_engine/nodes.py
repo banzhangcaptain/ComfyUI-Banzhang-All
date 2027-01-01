@@ -933,6 +933,8 @@ class MAGI2W4A8LoadLoRA:
 
 _SPEED_TO_CACHE_MODE = {
     "Exact": "Off (Exact)",
+    "Step Cache Conservative (EntroPack)": "Step Cache Conservative",
+    "Step Cache Fast (EntroPack)": "Step Cache Fast",
     "Balanced (1.5x)": "Expert Reuse (1.5x, Live Attn)",
     "Fast (1.5x)": "Fast (1.5x)",
     "Turbo (1.9x)": "Turbo (1.9x)",
