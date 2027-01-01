@@ -36,6 +36,15 @@ export function beginProjectSwitch() { _switchDepth++; }
 export function endProjectSwitch() { _switchDepth = Math.max(0, _switchDepth - 1); }
 export function isProjectSwitching() { return _switchDepth > 0; }
 
+/* 画布代际号（20261231 多工作流标签页隔离）：
+   每次 app.loadGraphData 切换工作流标签页时递增。所有异步任务（启动定时器、
+   hydrateFromStore、B1 中央对账 pullSeg、延迟广播）启动时捕获当前代际号，
+   回调/恢复时一旦发现代际号已变，说明该任务属于已被切走的旧标签页，立刻丢弃，
+   杜绝旧页僵尸异步任务回灌或串改新页媒体架。 */
+let _graphEpoch = 1;
+export function graphEpoch() { return _graphEpoch; }
+export function bumpGraphEpoch() { _graphEpoch += 1; return _graphEpoch; }
+
 /* 拖入视频还原瞬时预览窗口：告知视频合并等节点跳过 3 秒空闲排队，立即还原画面。 */
 let _videoRestoreUntil = 0;
 export function markVideoRestoreWindow(ms = 8000) {
@@ -446,6 +455,24 @@ export function onRackChange(fn) {
   const h = (ev) => { try { fn(ev.detail || {}); } catch (e) {} };
   window.addEventListener(RACK_CHANGE_EVENT, h);
   return () => window.removeEventListener(RACK_CHANGE_EVENT, h);
+}
+
+/**
+ * 清空全部按节点 ID / 片名索引的跨标签页运行时缓存与待发合帧队列。
+ * 切换 ComfyUI 工作流标签页（app.loadGraphData）时调用，防止不同工作流里
+ * 同号节点（如 #12）或旧页 rAF 广播串台到新页。
+ */
+export function clearRackRuntimeCaches() {
+  if (rackRaf) { try { cancelAnimationFrame(rackRaf); } catch (_) {} rackRaf = 0; }
+  if (rackTimer) { clearTimeout(rackTimer); rackTimer = 0; }
+  rackPending.clear();
+  if (deskRaf) { try { cancelAnimationFrame(deskRaf); } catch (_) {} deskRaf = 0; }
+  if (deskTimer) { clearTimeout(deskTimer); deskTimer = 0; }
+  deskPending = null;
+  rackFeedCache.clear();
+  rackParseCache = { nodeId: null, raw: null, slots: { images: [], videos: [], audios: [] } };
+  curCache = { name: "", id: null, at: 0 };
+  curRowCache = { name: "", row: null, at: 0 };
 }
 
 /* ---- 文案台文本变化（20261023 第三刀配套）----------------------------

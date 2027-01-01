@@ -8,7 +8,7 @@
  * ============================================================ */
 import { castProject, castShotRack,
          onCastChange, emitRackChange, BZ_BAG_VERSION,
-         isProjectSwitching, projectKeyOf, sameProjectKey } from "./bz_rack.js";
+         isProjectSwitching, projectKeyOf, sameProjectKey, graphEpoch } from "./bz_rack.js";
 import { bzStore } from "./bz_store.js";
 import { saveRack } from "./bz_project_sync.js";
 import { pullSeg, normRack, isRealCid, invalidateSeg } from "./bz_seg.js";
@@ -56,6 +56,7 @@ export function installSeg(ui) {
   const rackSaveTimers = {};
   const rackRevs = new Map(); // "name::cid" -> 本地已确认的最大 rack_rev（单调递增）
   let hydrating = false;
+  let destroyed = false;
   /* 返回值 = 这一次有没有真的排上落库。四道闸门任一拦下都是 false，调用方
      （参照图替换的跨段还原）靠它区分"已落库"与"静默没落"——否则用户看到
      「已还原」，刷新后中央库又把旧架面灌回来。原有调用方一律忽略返回值。 */
@@ -63,6 +64,7 @@ export function installSeg(ui) {
     /* hydrating：hydrateRacks 同步灌库期间；isProjectSwitching：整段切工程
        （含 await 窗口）期间 —— 二者任一立起都不落库，杜绝旧空架面记到新工程
        名下被 save_rack 先删后写清光（20261210 根因，见 bz_rack 守卫注释）。 */
+    if (destroyed || !ui.node.graph) return false;
     if (!cid || hydrating || isProjectSwitching()) return false;
     const p = castProject(ui.node);
     const name = (p && p.name) || "";
@@ -314,6 +316,7 @@ export function installSeg(ui) {
      期间又切了段就丢弃结果（_reconSeq 拦截），绝不把上一段的素材灌进新段。 */
   let _reconSeq = 0;
   function reconcileFromCentral(key) {
+    if (destroyed || !ui.node.graph) return;
     /* 片名必须走 castProject（媒体架自己落库也是这么取的）。ui.castName 在
        这个 bag 里不一定存在 —— 之前用它，取到空串就静默 return，于是这条
        校正从来没跑过（日志里永远搜不到「素材对账」）。 */
@@ -325,10 +328,12 @@ export function installSeg(ui) {
       return;
     }
     const mySeq = ++_reconSeq;
+    const myEpoch = graphEpoch();
     const before = JSON.stringify(snapshot());
     if (isProjectSwitching()) return;
     if (projectStore.hasPendingWrite(nm, "rack:" + key)) return;
     pullSeg(nm, key, { force: true }).then((central) => {
+      if (destroyed || !ui.node.graph || graphEpoch() !== myEpoch) return;
       if (!central) { console.warn("[B1] 素材对账：中央没返回", key); return; }
       if (isProjectSwitching()) return;
       if (_reconSeq !== mySeq) return;   // 期间又切段了，丢弃
@@ -378,23 +383,25 @@ export function installSeg(ui) {
     }).catch(() => {});
   }
 
-  /** 换到另一段（对外入口）：先按本地记忆立刻切（乐观），再问中央校正。 */
-  function switchSeg(key) {
-    if (!key) return false;
+  /** 换到另一段（对外入口）：先按本地记忆立刻切（乐观），再问中央校正。
+   *  opts.autoVacate=false 用于切页回灌/store回声，避免文案台未就绪时自动搬槽落库；
+   *  opts.skipReconcile=true 用于刚 hydrate 完的同步通知，避免二次重复拉中央。 */
+  function switchSeg(key, opts) {
+    if (!key || destroyed || !ui.node.graph) return false;
     /* 全片共用：各段就是同一副架面，切段不该换素材 —— 否则每加一张图都要
        每段补一次（20261022）。只刷一下芯片显示，架面原样不动。 */
     if (ui.st.shared) { syncSegChip(); return false; }
     const r = switchSegSync(key);
-    reconcileFromCentral(String(key));
-    /* 切到这一段之后做一次槽位纠错（20261024）：文案点名了"第 N 格是谁"，
-       而那一格放的是别的图（或者那件素材全片都没有）→ 归位 / 腾空。
-       放在这里是因为：这是用户**开始用这一段**的时刻，架面刚从段记忆灌回来、
-       还没被本轮编辑，动它最安全；而且进段就看到"这一格空着等 KF_01-05"，
-       比等提交时才报错有用得多。
-       三道保险：只动文案断言过的格、搬动明细全打印、ui.vacateUndo() 可还原。
-       开关默认开（ui.st.vacate），关掉就完全不自动 —— 手动随时可跑 bzVacate()。 */
+    if (!(opts && opts.skipReconcile)) {
+      reconcileFromCentral(String(key));
+    }
+    /* 切到这一段之后做一次槽位纠错（20261024）：仅用户主动切段时执行，
+       切页/回灌/store 同步传 autoVacate:false 跳过，避免文案台未就绪误搬槽。 */
     try {
-      if (ui.vacate && ui.vacateAuto && ui.vacateAuto() !== false) ui.vacate(true);
+      if (!(opts && opts.autoVacate === false)
+          && ui.vacate && ui.vacateAuto && ui.vacateAuto() !== false) {
+        ui.vacate(true);
+      }
     } catch (e) {
       console.warn("[媒体架] 切段后的槽位纠错失败（架面未动）:", e);
     }
@@ -732,14 +739,14 @@ export function installSeg(ui) {
     storeName = name;
     if (!name) return;
     offStore = bzStore.subscribe(name, (d) => {
-      if (!ui.node.graph || ui.node.flags?.collapsed || !d.film) return;
+      if (destroyed || !ui.node.graph || ui.node.flags?.collapsed || !d.film) return;
       /* 后端权威 current：与架上当前段不一致就切（导演台还没认段的空段不切） */
       const id = String(d.film.current || d.film.head || "");
       /* ⚠ 必须是 ui.st.cur：裸 st 在本作用域不存在，ES 模块严格模式下必抛
          ReferenceError。它在 store 事件派发链里抛出会炸掉同事件后续所有订阅者
          （文案台/时间轴），并中断 setCurrent 里 optimisticCurrent 之后的
          cast 事件广播 ——「运行完成后点段全不联动」的根因（20261012）。 */
-      if (id && id !== ui.st.cur) switchSeg(id);
+      if (id && id !== ui.st.cur) switchSeg(id, { autoVacate: false });
     });
   }
   ensureStoreSub();
@@ -748,7 +755,7 @@ export function installSeg(ui) {
      重要：工程级切换（project / project_switch）属数据层隔离，即使节点折叠也必须执行，
      绝不可被视图层 collapsed 早退跳过。 */
   const offCast = onCastChange((d) => {
-    if (!ui.node.graph) return;
+    if (destroyed || !ui.node.graph) return;
     console.log("[联动] 媒体架收到", d.reason || "?", "name=" + (d.name || ""), "clip=" + (d.clip || ""), "折叠=" + !!ui.node.flags?.collapsed);
     const p = castProject(ui.node);
     if (!p || !p.name || d.name !== p.name) { console.warn("[联动] 媒体架跳过: 名字不匹配 d.name=" + (d.name || "") + " cp.name=" + (p && p.name || "无")); return; }
@@ -776,7 +783,7 @@ export function installSeg(ui) {
       ensureStoreSub();
       if (ui.node.flags?.collapsed) return;
       if (d.clip && String(d.clip) !== String(ui.st.cur) && !ui.st.shared) {
-        switchSeg(String(d.clip));
+        switchSeg(String(d.clip), { autoVacate: false });
       } else {
         syncSegChip();
       }
@@ -795,7 +802,11 @@ export function installSeg(ui) {
         console.log("[联动] 媒体架跳过: 段没变且架上已有素材", d.clip);
         return;
       }
-      switchSeg(String(d.clip));
+      if (d.reason === "hydrate") {
+        switchSeg(String(d.clip), { autoVacate: false, skipReconcile: true });
+      } else {
+        switchSeg(String(d.clip));
+      }
     } else syncSegChip();
   });
 
@@ -833,6 +844,8 @@ export function installSeg(ui) {
   };
 
   ui.destroySegPoll = () => {
+    destroyed = true;
+    _reconSeq += 1;
     Object.keys(rackSaveTimers).forEach((k) => clearTimeout(rackSaveTimers[k]));
     if (offStore) { try { offStore(); } catch (_) {} offStore = null; }
     offCast();

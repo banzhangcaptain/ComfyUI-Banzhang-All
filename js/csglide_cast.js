@@ -8,7 +8,9 @@ import { api } from "../../scripts/api.js";
 import {
   promptNodeOf, upstreamTextOf, BZ_BAG_VERSION, castNodes,
   beginProjectSwitch, endProjectSwitch, markVideoRestoreWindow,
+  graphEpoch, bumpGraphEpoch, clearRackRuntimeCaches,
 } from "./bz_rack.js";
+import { bzStore } from "./bz_store.js";
 import {
   hydrateFromStore, startSelfHeal, stopSelfHeal, switchToProject, adoptCopiedProject,
   clearProjectCache,
@@ -482,8 +484,12 @@ app.registerExtension({
         for (const nm of oldNames) {
           try { await projectStore.flushWrites(nm); } catch (_) {}
           try { invalidateSeg(nm); } catch (_) {}
+          try { bzStore.forget(nm); } catch (_) {}
         }
+        try { bzStore.forgetAll(); } catch (_) {}
+        try { clearRackRuntimeCaches(); } catch (_) {}
         try { clearProjectCache(); } catch (_) {}
+        bumpGraphEpoch();
         beginProjectSwitch();
         try {
           return await origLoadGraph(...args);
@@ -673,8 +679,15 @@ app.registerExtension({
         this.h3ui?.fitToViewport?.();
       }, 80);
       /* 工程库启动灌库 + 热重载自愈巡检。新工程此时库里还没数据，hydrate 会
-         静默跳过；媒体架/文案台若晚于导演台拖入，hydrate 内部会等待就绪。 */
-      setTimeout(() => { hydrateFromStore(this); startSelfHeal(this); }, 500);
+         静默跳过；媒体架/文案台若晚于导演台拖入，hydrate 内部会等待就绪。
+         绑定当前画布代际号与 timer 句柄，切页销毁时由 onRemoved 取消，杜绝僵尸唤醒。 */
+      const createdEpoch = graphEpoch();
+      this._bzBootTimer = setTimeout(() => {
+        this._bzBootTimer = null;
+        if (!this.graph || graphEpoch() !== createdEpoch) return;
+        hydrateFromStore(this);
+        startSelfHeal(this);
+      }, 500);
       return r;
     };
 
@@ -691,6 +704,9 @@ app.registerExtension({
 
     const onRemoved = nodeType.prototype.onRemoved;
     nodeType.prototype.onRemoved = function () {
+      if (this.gcastFitTimer) { clearTimeout(this.gcastFitTimer); this.gcastFitTimer = null; }
+      if (this._bzBootTimer) { clearTimeout(this._bzBootTimer); this._bzBootTimer = null; }
+      if (this._bzConfigureBootTimer) { clearTimeout(this._bzConfigureBootTimer); this._bzConfigureBootTimer = null; }
       stopSelfHeal(this);
       this.h3ui?.destroy?.();
       try {
@@ -774,7 +790,14 @@ app.registerExtension({
          并启动热重载自愈。600ms 等三节点 widget/gmr 就位，hydrate 内部还有
          就绪等待，双重保险。 */
       this.BZ_BAG_VERSION = BZ_BAG_VERSION;
+      const cfgEpoch = graphEpoch();
+      if (this._bzConfigureBootTimer) {
+        clearTimeout(this._bzConfigureBootTimer);
+        this._bzConfigureBootTimer = null;
+      }
       const boot = async () => {
+        this._bzConfigureBootTimer = null;
+        if (!this.graph || graphEpoch() !== cfgEpoch) return;
         const ui = this.h3ui;
         if (!ui) return;
         startSelfHeal(this);
@@ -795,7 +818,7 @@ app.registerExtension({
         if (task && typeof task.then === "function") task.then(boot, boot);
         else boot();
       } else {
-        setTimeout(boot, 600);
+        this._bzConfigureBootTimer = setTimeout(boot, 600);
       }
       return r;
     };

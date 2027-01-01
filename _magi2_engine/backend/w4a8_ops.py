@@ -18,7 +18,7 @@ from .attention import _tell_once, last_layer, without_flash
 from .card_memory import tidy
 from .head_stream import HeadStream
 from .kitchen import function as kitchen
-from .pread_safetensors import _DTYPE_MAP, AlignedPinnedBuffer, PreadSafetensors, alloc_exact_pinned
+from .pread_safetensors import _DTYPE_MAP, AlignedPinnedBuffer, DirectRead, PreadSafetensors, alloc_exact_pinned
 
 try:
     import triton
@@ -962,6 +962,13 @@ def rotate_groups(x: Tensor, size: int) -> Tensor:
     return (grouped @ h).reshape(x.shape)
 
 
+def unrotate(w: Tensor, size: int) -> Tensor:
+    """The weights before ``rotate_groups``."""
+    if not size:
+        return w
+    return (w.reshape(*w.shape[:-1], w.shape[-1] // size, size) @ hadamard(size, w.device).to(w.dtype).t()).reshape(w.shape)
+
+
 def _dequant_eager_2d_chunk(
     qdata: Tensor,
     s_rel: Tensor,
@@ -1262,10 +1269,13 @@ class StreamingMagi2Wrapper:
         prog_full_tail_steps: int = 4,
         progressive_experts_dir: str | Path | None = None,
         progressive_bpw: str = "Off",
+        direct_read: DirectRead | None = None,
     ) -> None:
         self.model = model
         self.direct_io = bool(direct_io)
-        self.reader = PreadSafetensors(safetensors_path, direct_io=self.direct_io)
+        # Keep the original call shape for launchers wrapping the reader.
+        options = {"direct_read": direct_read} if direct_read is not None else {}
+        self.reader = PreadSafetensors(safetensors_path, direct_io=self.direct_io, **options)
         self._model_name = str(safetensors_path)
         kept_ram.drop(all_but=self._model_name)
         self.device = device
@@ -1403,6 +1413,10 @@ class StreamingMagi2Wrapper:
         # Active modality slice boundaries for audio/text W4A16 outlier protection (SGLang Day-0 insight)
         self._cur_v_len: int | None = None
         self._cur_total_s: int | None = None
+        self.profile = None  # an ExpertsProfile or a ProfileRecorder
+        self._profile_ctx = None
+        self._change = None  # see _with_profile
+        self._making_profile = False
         self._force_w4a16: bool = False
 
         for key in self.reader.keys():
@@ -1554,6 +1568,43 @@ class StreamingMagi2Wrapper:
             self._prog_reader.close()
             self._prog_reader = None
         self.reader.close()
+
+    def _with_profile(self, run, li: int, moe: torch.nn.Module):
+        """``run`` with an experts profile, or while one is made: it calls ``self._change`` for the hidden values."""
+        def _run(*args):
+            profile = self.profile
+            if profile is None or not profile.works_in(self._step_idx):
+                return run(*args)
+            making = hasattr(profile, "groups")
+            group = None
+            if making:
+                from .experts_profile import picture_groups
+
+                ctx = self._profile_ctx
+                group = picture_groups(ctx.sizes, getattr(ctx, "rows", None), profile.groups, self.device)
+
+            def change(hid: Tensor, head: int, order: Tensor, ids: Tensor, probs: Tensor, down, clip: int | None = None) -> None:
+                """``order``: which of the (token, choice) pairs of ``ids`` [tokens, top_k] the rows are."""
+                more = {"down": down, "group": group} if making else {"total": ids.shape[0], "clip": clip or 0}
+                profile.rows(hid, moe.head_start + head, ids.flatten()[order].long(), order // moe.top_k,
+                             self._cur_v_len if clip is None else self._clip_pictures[clip], weights=probs.flatten()[order], **more)
+
+            profile.begin_layer(li, self.device, moe.num_experts, moe.d_expert)
+            self._change, self._making_profile = change, making
+            try:
+                out = run(*args)
+                if not making:
+                    # one clip: [tokens, heads, width]. Several: the heads of every clip were changed in place
+                    clips = [out.transpose(0, 1)] if out is not None else args[3]
+                    for b, heads in enumerate(clips):
+                        for h in range(heads.shape[0]):
+                            profile.finish(heads[h], moe.head_start + h, b)
+                return out
+            finally:
+                self._change, self._making_profile = None, False
+                profile.end_layer()
+
+        return _run
 
     def _want_prog_full(self) -> bool:
         return self._step_idx >= max(0, self.total_steps - self.prog_full_tail_steps)
@@ -2178,7 +2229,7 @@ class StreamingMagi2Wrapper:
                         swiglu_fn=_swiglu7_fast,
                     ).to(x.dtype)
 
-                moe._experts = _prog_experts
+                moe._experts = self._with_profile(_prog_experts, layer_idx, moe)
                 self._prefetch_next_non_moe(layer_idx + 1)
                 mlp_mod = layer.mlp
                 if hasattr(mlp_mod, "shared_gate_up_proj") and hasattr(mlp_mod, "modality_gate_up_proj"):
@@ -2336,7 +2387,8 @@ class StreamingMagi2Wrapper:
                 orders: list[Tensor | None] = [None]
 
                 int8_now = (use_triton_now and is_qtip and not is_qtip15 and gu_rot == dn_rot == int8_experts.G
-                            and gu_gs == dn_gs == 64 and int8_experts.ON and int8_experts.usable(dev))
+                            and gu_gs == dn_gs == 64 and int8_experts.ON and int8_experts.usable(dev)
+                            and not self._making_profile)  # a profile that is being made needs the 16-bit weights
                 h16 = hadamard(16, dev).to(torch.float16).contiguous() if int8_now else None
 
                 def _head_routing(h: int) -> tuple[Tensor, Tensor, Tensor, Tensor | None, list[int]]:
@@ -2476,11 +2528,18 @@ class StreamingMagi2Wrapper:
                                     picked = sub_toks[rel_tok + s_off : rel_tok + s_end]
                                     if int8_now:
                                         hidden = int8_experts.hidden(rounded[1], rounded[2], picked.int(), w_gu_i8, gu_step, tile_table, bm)
+                                        if self._change is not None:
+                                            at = tok_offset + rel_tok
+                                            self._change(hidden, h, orders[0][at + s_off : at + s_end], ids[h], probs[h], None)
                                         hidden, step = int8_experts.round_rows(hidden, h16)
                                         sub_outputs[rel_tok + s_off : rel_tok + s_end] = int8_experts.output(hidden, step, w_dn_i8, dn_step, tile_table, bm)
                                         del hidden, step, tile_table
                                         continue
                                     hidden = expert_kernels.gate_up(head_x_rot.index_select(0, picked), w_gu_rot, s_counts)
+                                    if self._change is not None:
+                                        at = tok_offset + rel_tok
+                                        self._change(hidden, h, orders[0][at + s_off : at + s_end], ids[h], probs[h],
+                                                     lambda w=w_dn_rot: ([local_e0 + lo + a for a in active_local], unrotate(w, dn_rot)))
                                     hidden_rot = rotate_groups(hidden, dn_rot).contiguous()
                                     del hidden
                                     sub_outputs[rel_tok + s_off : rel_tok + s_end] = _grouped_mm_triton(hidden_rot, w_dn_rot, tile_table, bm)
@@ -2513,6 +2572,9 @@ class StreamingMagi2Wrapper:
                                         dn_q[e : e + 1], dn_sr[e : e + 1], dn_sc[e : e + 1], dn_cb, group_size=dn_gs
                                     )[0].to(x.dtype)
                                     hidden = swiglu7(rows_rot @ w_gu_e.t()).to(x.dtype)
+                                    if self._change is not None:
+                                        self._change(hidden, h, orders[0][tok_offset + start : tok_offset + start + n], ids[h], probs[h],
+                                                     lambda w=w_dn_e: ([local_e0 + e], unrotate(w[None], dn_rot)))
                                     hidden_rot = rotate_groups(hidden, dn_rot)
                                     sub_outputs[start : start + n] = hidden_rot @ w_dn_e.t()
                                     start += n
@@ -2525,6 +2587,11 @@ class StreamingMagi2Wrapper:
                                         group_size=gu_gs, convrot_groupsize=gu_rot, out_dtype=x.dtype,
                                     )
                                     hidden = swiglu7(gu_out).to(x.dtype)
+                                    if self._change is not None:
+                                        self._change(hidden, h, orders[0][tok_offset + start : tok_offset + start + n], ids[h], probs[h],
+                                                     lambda: ([local_e0 + e], dequant_w4a8(
+                                                         dn_q[e : e + 1], dn_sr[e : e + 1], dn_sc[e : e + 1], dn_cb, group_size=dn_gs,
+                                                         convrot_groupsize=dn_rot, bits=dn_bits, out_dtype=x.dtype)))
                                     sub_outputs[start : start + n] = kitchen("w4a8_int8_linear", dev)(
                                         hidden, dn_q[e], dn_sr[e], dn_sc[e], codebook=dn_cb,
                                         group_size=dn_gs, convrot_groupsize=dn_rot, out_dtype=x.dtype,
@@ -2543,6 +2610,9 @@ class StreamingMagi2Wrapper:
                                 if n:
                                     rows = sub_inputs[start : start + n]
                                     hidden = swiglu7_pair(rows @ w_gu[e, :f_dim].t(), rows @ w_gu[e, f_dim:].t()).to(x.dtype)
+                                    if self._change is not None:
+                                        self._change(hidden, h, orders[0][tok_offset + start : tok_offset + start + n], ids[h], probs[h],
+                                                     lambda w=w_dn: ([local_e0 + e], w[e : e + 1]))
                                     sub_outputs[start : start + n] = hidden @ w_dn[e].t()
                                     start += n
                             del w_gu, w_dn
@@ -2565,7 +2635,7 @@ class StreamingMagi2Wrapper:
                     out[:, head_now] = head_out
                 return out
 
-            moe._experts = _batched_experts
+            moe._experts = self._with_profile(_batched_experts, layer_idx, moe)
 
             # Also chunk MoE shared & modality-specific FFNs to cap peak VRAM on 16-32 GB GPUs
             mlp_mod = layer.mlp
@@ -2752,6 +2822,7 @@ class StreamingMagi2Wrapper:
                     prev_v, prev_s = self._cur_v_len, self._cur_total_s
                     if ctx_arg is not None and getattr(ctx_arg, "sizes", None):
                         self._cur_v_len = int(ctx_arg.sizes[0])
+                        self._profile_ctx = ctx_arg
                         self._cur_total_s = int(args[0].shape[0])
                     try:
                         if idx == 0:
@@ -3005,6 +3076,9 @@ class StreamingMagi2Wrapper:
                             rows_rot = head_x_rot.index_select(0, tokens[tok_cursor + s_off : tok_cursor + s_end]).contiguous()
                             gu_out = _grouped_mm_triton(rows_rot, w_gu_rot, tile_table, bm)
                             hidden = _swiglu7_fast(gu_out)
+                            if self._change is not None:
+                                self._change(hidden, h, order[tok_cursor + s_off : tok_cursor + s_end], ids[h], probs[h],
+                                             lambda w=w_dn_rot: (active_local, unrotate(w, dn_rot)))
                             hidden_rot = rotate_groups(hidden, dn_rot).contiguous()
                             sub_out_all[tok_cursor + s_off : tok_cursor + s_end] = _grouped_mm_triton(hidden_rot, w_dn_rot, tile_table, bm)
                             del rows_rot, gu_out, hidden, hidden_rot, tile_table
@@ -3014,6 +3088,9 @@ class StreamingMagi2Wrapper:
                         for ai, n in enumerate(active_counts):
                             rr = rotate_groups(sub_in[c_pos : c_pos + n], gu_rot)
                             hh = swiglu7(rr @ w_gu_rot[ai].t()).to(x.dtype)
+                            if self._change is not None:
+                                self._change(hh, h, order[tok_cursor + c_pos : tok_cursor + c_pos + n], ids[h], probs[h],
+                                             lambda w=w_dn_rot: ([active_local[ai]], unrotate(w[ai : ai + 1], dn_rot)))
                             sub_out_all[tok_cursor + c_pos : tok_cursor + c_pos + n] = rotate_groups(hh, dn_rot) @ w_dn_rot[ai].t()
                             c_pos += n
                     del w_gu_rot, w_dn_rot, act_t
@@ -3022,7 +3099,7 @@ class StreamingMagi2Wrapper:
                 del sub_out_all, hd
             return out.to(x.dtype)
 
-        moe._experts = _dyn_experts
+        moe._experts = self._with_profile(_dyn_experts, layer_idx, moe)
 
     def _run_moe_heads_batched_dyn124(
         self,
@@ -3060,7 +3137,7 @@ class StreamingMagi2Wrapper:
             if self.interrupt_cb is not None:
                 self.interrupt_cb()
             hd = self._fetch_dyn124_head_gpu(pack, gu_prefix, dn_prefix, h, n4, n2, n1, E)
-            clip_routings = []
+            clip_routings, clip_order = [], []
             for b in range(B):
                 flat = clip_ids[b][h].to(dev).flatten()
                 order = torch.argsort(flat, stable=True)
@@ -3068,6 +3145,7 @@ class StreamingMagi2Wrapper:
                 toks = order // moe.top_k
                 wts = clip_probs[b][h].to(dev).flatten()[order]
                 clip_routings.append((toks, wts, counts))
+                clip_order.append(order)
             head_outs = [torch.zeros(clip_heads[b].shape[1], d, dtype=torch.float32, device=dev) for b in range(B)]
 
             for lo in range(0, E, epb):
@@ -3116,6 +3194,8 @@ class StreamingMagi2Wrapper:
                             tile_table, bm = _build_tile_table_indexed(s_pairs, dev)
                             rr = hx_rot.index_select(0, toks[tok_start + s_off : tok_start + s_end]).contiguous()
                             hh = _swiglu7_fast(_grouped_mm_triton(rr, w_gu_rot, tile_table, bm))
+                            if self._change is not None:
+                                self._change(hh, h, clip_order[b][tok_start + s_off : tok_start + s_end], clip_ids[b][h].to(dev), clip_probs[b][h].to(dev), None, b)
                             sub_out[s_off:s_end] = _grouped_mm_triton(rotate_groups(hh, dn_rot).contiguous(), w_dn_rot, tile_table, bm)
                             del rr, hh, tile_table
                         del hx_rot
@@ -3125,6 +3205,8 @@ class StreamingMagi2Wrapper:
                         for ep_i, cnt in active_rem:
                             rr = rotate_groups(sub_in[c_pos : c_pos + cnt], gu_rot)
                             hh = swiglu7(rr @ w_gu_rot[ep_i].t()).to(dtype)
+                            if self._change is not None:
+                                self._change(hh, h, clip_order[b][tok_start + c_pos : tok_start + c_pos + cnt], clip_ids[b][h].to(dev), clip_probs[b][h].to(dev), None, b)
                             sub_out[c_pos : c_pos + cnt] = rotate_groups(hh, dn_rot) @ w_dn_rot[ep_i].t()
                             c_pos += cnt
                     head_outs[b].index_add_(0, toks[tok_start : tok_start + n_tok], sub_out.float() * wts[tok_start : tok_start + n_tok, None])
@@ -3295,16 +3377,18 @@ class StreamingMagi2Wrapper:
 
             # Prepare per-clip routing metadata for this (head, expert range)
             clip_routings: list[tuple[Tensor, Tensor, list[int], int] | None] = []
+            clip_order: list[Tensor] = []  # of the rows of this (head, expert range)
             for b in range(B):
                 flat = clip_ids[b][h].to(dev).flatten()
                 order = torch.argsort(flat, stable=True)
                 counts_all = torch.bincount(flat, minlength=E).tolist()
                 sub_counts = counts_all[local_e0:local_e1]
                 sub_n = sum(sub_counts)
+                tok_off = sum(counts_all[:local_e0])
+                clip_order.append(order[tok_off : tok_off + sub_n])
                 if sub_n == 0:
                     clip_routings.append(None)
                     continue
-                tok_off = sum(counts_all[:local_e0])
                 sub_toks = (order // moe.top_k)[tok_off : tok_off + sub_n]
                 sub_wts = clip_probs[b][h].to(dev).flatten()[order][tok_off : tok_off + sub_n]
                 clip_routings.append((sub_toks, sub_wts, sub_counts, sub_n))
@@ -3377,6 +3461,8 @@ class StreamingMagi2Wrapper:
                                 del rows_rot
                                 hidden = _swiglu7_fast(gu_out)
                                 del gu_out
+                                if self._change is not None:
+                                    self._change(hidden, h, clip_order[b][tok_start + s_off : tok_start + s_end], clip_ids[b][h].to(dev), clip_probs[b][h].to(dev), None, b)
                                 hidden_rot = rotate_groups(hidden, dn_rot).contiguous()
                                 del hidden
                                 sub_out[s_off:s_end] = _grouped_mm_triton(hidden_rot, w_dn_rot, tile_table, bm)
@@ -3431,14 +3517,20 @@ class StreamingMagi2Wrapper:
                             if is_qtip:
                                 rows_rot = rotate_groups(rows, gu_rot)
                                 hidden = swiglu7(rows_rot @ w_gu[e].t()).to(dtype)
+                                if self._change is not None:
+                                    self._change(hidden, h, clip_order[b][tok_start + cur_o : tok_start + cur_o + n], clip_ids[b][h].to(dev), clip_probs[b][h].to(dev), None, b)
                                 hidden_rot = rotate_groups(hidden, dn_rot)
                                 sub_out[cur_o : cur_o + n] = hidden_rot @ w_dn[e].t()
                             elif use_ck_w4:
                                 gu_out = kitchen("w4a8_int8_linear", rows.device)(rows, gu_q[lo + e], gu_sr[lo + e], gu_sc[lo + e], codebook=gu_cb, group_size=gu_gs, convrot_groupsize=gu_rot, out_dtype=dtype)
                                 hidden = swiglu7(gu_out).to(dtype)
+                                if self._change is not None:
+                                    self._change(hidden, h, clip_order[b][tok_start + cur_o : tok_start + cur_o + n], clip_ids[b][h].to(dev), clip_probs[b][h].to(dev), None, b)
                                 sub_out[cur_o : cur_o + n] = kitchen("w4a8_int8_linear", hidden.device)(hidden, dn_q[lo + e], dn_sr[lo + e], dn_sc[lo + e], codebook=dn_cb, group_size=dn_gs, convrot_groupsize=dn_rot, out_dtype=dtype)
                             else:
                                 hidden = swiglu7_pair(rows @ w_gu[e, :f_dim].t(), rows @ w_gu[e, f_dim:].t()).to(dtype)
+                                if self._change is not None:
+                                    self._change(hidden, h, clip_order[b][tok_start + cur_o : tok_start + cur_o + n], clip_ids[b][h].to(dev), clip_probs[b][h].to(dev), None, b)
                                 sub_out[cur_o : cur_o + n] = hidden @ w_dn[e].t()
                             cur_o += n
                     if is_full_head:
@@ -3628,7 +3720,8 @@ class StreamingMagi2Wrapper:
                         torch.cuda.current_stream(dev).synchronize()
 
                     # Pass 2: shared MoE head streaming (1 SSD read + 1 Triton unpack for ALL B clips!)
-                    self._run_moe_heads_batched(idx, moe, markers, clip_heads, clip_probs, clip_ids)
+                    self._clip_pictures = [int(c.sizes[0]) for c in ctxs]
+                    self._with_profile(self._run_moe_heads_batched, idx, moe)(idx, moe, markers, clip_heads, clip_probs, clip_ids)
                     del clip_probs, clip_ids
 
                     # Pass 3: merge + shared/modality FFN + mhc_mlp.post (1 clip on GPU at a time, pinned async!)

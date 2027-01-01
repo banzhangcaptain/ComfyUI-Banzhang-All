@@ -38,6 +38,7 @@ class BzChainStore extends EventTarget {
     this._subCount = new Map();  // name -> 活跃订阅者计数（防单节点退订误杀同片其他节点）
     this._opt = new Map();       // name -> {clip, seq, at} 未被后端回声确认的乐观切段
     this._reconcile = new Map(); // name -> {timer, tries} 乐观对账重试状态
+    this._epoch = 1;             // 画布切页代际号：切页时递增，丢弃旧页在途拉取
     this._installed = false;
   }
 
@@ -150,11 +151,13 @@ class BzChainStore extends EventTarget {
   async _pull(name, reason) {
     if (this._inflight.has(name)) return this._inflight.get(name);
     const startedAt = Date.now();
+    const myEpoch = this._epoch;
     const p = (async () => {
       try {
         const res = await api.fetchApi(CHAIN_FILM_URL(name), { cache: "no-store" });
         if (!res.ok) throw new Error("HTTP " + res.status);
         const film = await res.json();
+        if (this._epoch !== myEpoch) return null;
         const prev = this._film.get(name) || null;
         /* 乐观保护（20261012 快速连点乱序回声）：本次拉取**发起之后**用户又
            乐观切了段，而后端这次返回的还是旧 current —— 不能让旧快照把界面
@@ -187,8 +190,8 @@ class BzChainStore extends EventTarget {
         console.warn("[bz_store] film_summary 拉取失败：", name, err);
         return null;
       } finally {
-        this._inflight.delete(name);
-        if (this._dirty.delete(name)) this.touch(name, "dirty");
+        if (this._inflight.get(name) === p) this._inflight.delete(name);
+        if (this._epoch === myEpoch && this._dirty.delete(name)) this.touch(name, "dirty");
       }
     })();
     this._inflight.set(name, p);
@@ -253,9 +256,29 @@ class BzChainStore extends EventTarget {
     this._film.delete(name);
     this._wanted.delete(name);
     this._opt.delete(name);
+    this._dirty.delete(name);
     this._clearReconcile(name);
     const t = this._timers.get(name);
     if (t) { clearTimeout(t); this._timers.delete(name); }
+  }
+
+  /**
+   * 切换 ComfyUI 工作流标签页时清空全部跨页缓存并递增代际号：
+   * 避免新标签页节点 subscribe 时同步命中旧页 _film 缓存触发旧段回跳，
+   * 同时让旧页在途 _pull 响应返回后静默丢弃。
+   */
+  forgetAll() {
+    this._epoch += 1;
+    this._film.clear();
+    this._opt.clear();
+    this._dirty.clear();
+    for (const t of this._timers.values()) clearTimeout(t);
+    this._timers.clear();
+    for (const r of this._reconcile.values()) {
+      if (r && r.timer) clearTimeout(r.timer);
+    }
+    this._reconcile.clear();
+    this._inflight.clear();
   }
 }
 

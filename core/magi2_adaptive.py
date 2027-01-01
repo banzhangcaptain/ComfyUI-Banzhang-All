@@ -338,12 +338,24 @@ def _detect_attention_backends():
     has_similar = False
     has_entropack = False
 
+    has_mamad = False
     cuda_ok = False
     sm_major = 0
     try:
         if torch.cuda.is_available():
             cuda_ok = True
             sm_major = int(torch.cuda.get_device_capability(0)[0])
+            _ma = None
+            try:
+                from .._magi2_engine.backend import mamad_attention as _ma
+            except Exception:
+                try:
+                    _ma = importlib.import_module("_magi2_engine.backend.mamad_attention")
+                except Exception:
+                    _ma = None
+            if _ma is not None and _ma.usable(torch.device("cuda", 0)):
+                has_mamad = True
+                avail.insert(0, "Mamad Attention")
     except Exception:
         pass
 
@@ -414,6 +426,7 @@ def _detect_attention_backends():
 
     return {
         "available": avail,
+        "mamad": has_mamad,
         "sage": has_sage,
         "triton": has_triton,
         "sol_sparse": has_sol_sparse,
@@ -867,16 +880,18 @@ def compute_adaptive_plan(
         experts_per_batch = epb_cap if (width * height <= 960 * 544) else 64
         token_chunk = chunk_cap if (width * height <= 960 * 544) else 1024
 
-    # 4. VAE 解码分块
-    if vram_total >= 28.0:
+    # 4. VAE 解码分块（解码前主模型已卸载释放显存；16G+ 显卡优先整帧 GPU 直出，遇极端长视频 OOM 底层会自动降级分块）
+    if vram_total >= 16.0:
         tile_size = 0
-    elif vram_total >= 16.0:
+    elif vram_total >= 10.0:
         tile_size = 512
     else:
         tile_size = 256
 
-    # 5. 注意力后端自动择优（按 GPU 架构 + 真实可用后端，绝不把纯 triton 误判为 Sol Sparse）
-    if sm_major >= 8 and attn_info.get("sage"):
+    # 5. 注意力后端自动择优：优先 Mamad Attention（内置预编译 INT8，2.6~2.9x 提速且零外部依赖）
+    if attn_info.get("mamad"):
+        rec_attn = "Mamad Attention"
+    elif sm_major >= 8 and attn_info.get("sage"):
         rec_attn = "SageAttention"
     elif sm_major >= 8 and attn_info.get("sol_sparse"):
         rec_attn = "Sol Sparse"
@@ -884,6 +899,10 @@ def compute_adaptive_plan(
         rec_attn = "Flash H8"
     else:
         rec_attn = "Default"
+
+    # 5.5 EntroPack 专家计算精度自动择优：RTX 40/50 系 (SM 8.9+) 优先 INT8 (Fast) 提速 15%~33%；其余卡保持 BF16 (Exact)
+    sm_minor = int(hw.get("sm_minor") or 0)
+    rec_ep_compute = "INT8 (Fast)" if (sm_major > 8 or (sm_major == 8 and sm_minor >= 9)) else "BF16 (Exact)"
 
     # 6. Triton grouped GEMM 仅 Ampere(SM 8.0+) 支持
     fast_grouped_mm = bool(sm_major >= 8 and attn_info.get("triton"))
@@ -913,6 +932,7 @@ def compute_adaptive_plan(
         "token_chunk": int(token_chunk),
         "tile_size": int(tile_size),
         "attention_backend": rec_attn,
+        "entropack_compute": rec_ep_compute,
         "fast_grouped_mm": fast_grouped_mm,
         "prefetch": True,
         "direct_io": True,

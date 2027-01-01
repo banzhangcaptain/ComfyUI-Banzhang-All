@@ -16,7 +16,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { castNodes, rackNodeOf, deskNodeOf, BZ_BAG_VERSION,
-         beginProjectSwitch, endProjectSwitch } from "./bz_rack.js";
+         beginProjectSwitch, endProjectSwitch, graphEpoch } from "./bz_rack.js";
 import { rebuildMediaRackUI } from "./csglide_media_rack.js";
 import { rebuildCastUI } from "./csglide_cast.js";
 import { parseInitial } from "./csglide_cast_core.js";
@@ -289,8 +289,10 @@ function hydrateDeskNode(dn, desk) {
 }
 
 /** hydrate 后让导演台面板重显当前段（switchTo 对同 idx 有 guard，这里复刻
- *  它的切段序列：先倒媒体架、再载面板状态、提交、广播三节点联动）。 */
-function replayCurrent(castNode) {
+ *  它的切段序列：先倒媒体架、再载面板状态、提交、广播三节点联动）。
+ *  opts.skipRestoreRack=true 时跳过 restoreShotRack（hydrateRackNode 已按库权威
+ *  灌好媒体架，避免 shot.clip 尚未回填时退化用临时 shot.id 改歪 ui.st.cur）。 */
+function replayCurrent(castNode, opts) {
   const ui = castNode.h3ui;
   const p = castNode.properties && castNode.properties.gcast_project;
   if (!ui || !p || !Array.isArray(p.shots)) return;
@@ -299,7 +301,9 @@ function replayCurrent(castNode) {
   if (idx < 0) return;
   p.idx = idx;
   const shot = p.shots[idx];
-  try { ui.restoreShotRack && ui.restoreShotRack(shot); } catch (_) {}
+  if (!(opts && opts.skipRestoreRack)) {
+    try { ui.restoreShotRack && ui.restoreShotRack(shot); } catch (_) {}
+  }
   try { if (shot.state) ui.load && ui.load(JSON.stringify(shot.state)); } catch (_) {}
   try { ui.commit && ui.commit(); } catch (_) {}
   try { ui.paintSegTools && ui.paintSegTools(); } catch (_) {}
@@ -355,7 +359,8 @@ async function _hydrateFromStore(castNode, force) {
   /* 从视频还原出来的标签页已经带着当时的现场，片名也换成了新工程。库里没有
      这个片名的档案，回灌会把文案台 / 媒体架当成空架子清掉。这一个判定管住
      读档 / 自愈 / 热重建 / HMR 接管全部调用点；不影响写回与开拍。 */
-  if (castNode && castNode._bzVideoSnap) return false;
+  if (!castNode || !castNode.graph || castNode._bzVideoSnap) return false;
+  const myEpoch = graphEpoch();
   try {
     const proj = castNode && castNode.properties && castNode.properties.gcast_project;
     if (!proj || !proj.name || !Array.isArray(proj.shots)) return false;
@@ -370,9 +375,11 @@ async function _hydrateFromStore(castNode, force) {
     const rackValue = valueOf(initialRack, "rack_data");
     const deskValue = valueOf(initialDesk, "desk_data");
     const data = await fetchProjectCached(proj.name);
+    if (!castNode.graph || graphEpoch() !== myEpoch) return false;
     if (!data || data.backend !== "db") return false;
     const rn = await waitRack(castNode);
     const dn = await waitDesk(castNode);
+    if (!castNode.graph || graphEpoch() !== myEpoch) return false;
     if (!force && (!projectStore.canPullFromBackend(castNode)
       || castNode.properties.gcast_project !== proj || JSON.stringify(proj) !== initialProject
       || (initialRack && valueOf(initialRack, "rack_data") !== rackValue)
@@ -434,8 +441,10 @@ async function _hydrateFromStore(castNode, force) {
     /* 3) 文案台。 */
     if (dn && data.desk) hydrateDeskNode(dn, data.desk);
 
-    /* 4) 导演台面板回到当前段，广播让媒体架 / 文案台联动一次。 */
-    replayCurrent(castNode);
+    /* 4) 导演台面板回到当前段，广播让媒体架 / 文案台联动一次。
+          媒体架已由上面 hydrateRackNode 灌入库内权威视图，跳过 restoreShotRack 防止
+          未对齐 shot.clip 的段用临时 shot.id 调 loadSeg 把 ui.st.cur 改歪并落库。 */
+    replayCurrent(castNode, { skipRestoreRack: !!rn });
     hydrateDone.set(castNode, doneKey);
     /* boot 态首次灌入成功 → 转 editing，此后 self-heal 不再自动回灌（防止
        后端旧值覆盖用户编辑）。beginEdit 只在 boot 态生效，force 场景安全。 */
@@ -560,7 +569,9 @@ async function applyProjectBundle(castNode, name, data, opts) {
   try { ui.paintSegTools && ui.paintSegTools(); } catch (_) {}
   try { ui.broadcastSeg && ui.broadcastSeg("project_switch"); } catch (_) {}
   try { ui.monitor && ui.monitor.reset && ui.monitor.reset(); } catch (_) {}
+  const bundleEpoch = graphEpoch();
   setTimeout(() => {
+    if (!castNode.graph || graphEpoch() !== bundleEpoch) return;
     try { ui.monitor && ui.monitor.refresh(); } catch (_) {}
   }, 80);
   return p;

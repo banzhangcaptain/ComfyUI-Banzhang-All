@@ -186,6 +186,13 @@ export function installShots(ui) {
     if (rn.gmr.st && rn.gmr.st.shared) return;
     const key = shot.clip || shot.id;
     const st = rn.gmr.st || {};
+    /* 切页回灌期 shot.clip 尚未由监视器对齐（serialize 剥离了 clip），若媒体架当前
+       已经停在合法的 clip_* 段且该段已有槽位记忆，绝不拿临时 shot.id 覆盖 cur
+       并触发 loadSeg 落库（20261231 多标签页切回 4~5 重覆写根因）。 */
+    if (!shot.clip && typeof st.cur === "string" && st.cur.startsWith("clip_")
+        && st.segs && st.segs[st.cur] && st.segs[st.cur].slots) {
+      return;
+    }
     const mem = st.segs ? st.segs[key] : null;
     const onKey = st.cur === key;
     const memHasFile = !!(mem && rackHasFile(mem));

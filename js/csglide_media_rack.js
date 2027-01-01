@@ -39,7 +39,7 @@ import { installDrop } from "./csglide_rack_drop.js";
 import { installSeg } from "./csglide_rack_seg.js";
 import { installRefs } from "./csglide_rack_refs.js";
 import { installVacate } from "./csglide_rack_vacate.js";
-import { castProject, emitRackChange, BZ_BAG_VERSION } from "./bz_rack.js";
+import { castProject, emitRackChange, BZ_BAG_VERSION, graphEpoch } from "./bz_rack.js";
 
 function audioHeader(ui) {
   const row = el("div", "gcast-label");
@@ -492,7 +492,11 @@ app.registerExtension({
            集合签名去重，多播一次零成本。
            用 setTimeout 而非 requestAnimationFrame：标签页在后台时 rAF 会被
            暂停、事件就发不出去，setTimeout 仍会执行（可能被节流，但不漏）。 */
-        setTimeout(() => {
+        const cfgEpoch = graphEpoch();
+        if (this._bzCfgEmitTimer) clearTimeout(this._bzCfgEmitTimer);
+        this._bzCfgEmitTimer = setTimeout(() => {
+          this._bzCfgEmitTimer = null;
+          if (!this.graph || graphEpoch() !== cfgEpoch) return;
           try { emitRackChange({ node: nid }); } catch (_) {}
         }, 0);
       }
@@ -503,6 +507,7 @@ app.registerExtension({
     nodeType.prototype.onRemoved = function () {
       /* 切工作流标签页 / 删除节点时卸载全部事件监听、store 订阅与定时重绘，
          彻底杜绝旧标签页僵尸媒体架残留内存并串扰新标签页。 */
+      if (this._bzCfgEmitTimer) { clearTimeout(this._bzCfgEmitTimer); this._bzCfgEmitTimer = null; }
       try { this.gmr?.destroy?.(); } catch (_) {}
       return onRemoved?.apply(this, arguments);
     };

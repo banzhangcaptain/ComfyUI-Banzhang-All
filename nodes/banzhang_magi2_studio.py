@@ -13,6 +13,7 @@ import gc
 import json
 import os
 import random
+import sys
 import time
 from pathlib import Path
 
@@ -60,6 +61,7 @@ DEFAULT_CONFIG = {
     "token_chunk": 1024,
     "tile_size": -1,
     "attention_backend": "Auto",
+    "entropack_compute": "Auto",
     "sampler_name": "euler",
     "scheduler": "magi2_shifted",
     "speed_mode": "Exact",
@@ -178,24 +180,165 @@ try:
 
     @PromptServer.instance.routes.post("/bz_magi2/free_vram")
     async def bz_magi2_free_vram(request):
-        try:
-            import comfy.model_management as mm
-            mm.unload_all_models()
-            mm.soft_empty_cache()
-        except Exception:
-            pass
-        gc.collect()
-        if torch.cuda.is_available():
-            try:
-                torch.cuda.empty_cache()
-                torch.cuda.ipc_collect()
-            except Exception:
-                pass
+        _deep_release_magi2_memory(drop_kept_ram=True, trim_ws=True, unload_comfy_models=True)
         hw = probe_hardware()
         return web.json_response({"ok": True, "hw": hw})
 
+    @PromptServer.instance.routes.get("/bz_magi2/expert_radar")
+    async def bz_magi2_expert_radar(request):
+        q = request.rel_url.query
+        extra_dir = str(q.get("extra_dir") or "").strip()
+        model_hint = str(q.get("model") or "").strip()
+        model_path = _resolve_radar_model_path(extra_dir, model_hint)
+        if not model_path:
+            return web.json_response({
+                "ok": True,
+                "has_data": False,
+                "live": False,
+                "runs": 0,
+                "layers": [],
+                "experts_per_layer": 0,
+                "counts": [],
+                "tiers": [],
+                "summary": {"total": 0, "active": 0, "zero": 0, "vram": 0, "ram": 0, "disk": 0, "active_pct": 0.0},
+            })
+        try:
+            from .._magi2_engine.backend.expert_hotness import get_radar_snapshot
+            snap = get_radar_snapshot(model_path)
+            snap["model_name"] = Path(model_path).name
+            return web.json_response(snap)
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=500)
+
+    @PromptServer.instance.routes.post("/bz_magi2/expert_radar_clear")
+    async def bz_magi2_expert_radar_clear(request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        extra_dir = str((body or {}).get("extra_dir") or "").strip()
+        model_hint = str((body or {}).get("model") or "").strip()
+        model_path = _resolve_radar_model_path(extra_dir, model_hint)
+        cleared = False
+        if model_path:
+            try:
+                from .._magi2_engine.backend.expert_hotness import reset_hotness
+                cleared = reset_hotness(model_path)
+            except Exception:
+                cleared = False
+        return web.json_response({"ok": True, "cleared": cleared})
+
 except Exception as _route_err:
     print("[班长·MAGI-2全能引擎] HTTP 路由注册跳过:", _route_err)
+
+
+def _resolve_radar_model_path(extra_dir: str, model_hint: str) -> str:
+    """将前端传入的模型选择解析为真实本地路径，用于查询/清空对应模型的专家雷达统计。"""
+    hint = str(model_hint or "").strip().strip('"').strip("'").strip()
+    if hint and hint != "auto" and _is_existing_path(hint):
+        return str(Path(hint).expanduser())
+    try:
+        models = scan_all_models(extra_dir=extra_dir)
+        items = models.get("model") or []
+        if hint and hint != "auto":
+            for it in items:
+                val = str(it.get("value") or "")
+                lbl = str(it.get("label") or "")
+                if val == hint or Path(val).name == hint or hint in lbl:
+                    if _is_existing_path(val):
+                        return str(Path(val).expanduser())
+        # 尝试匹配默认模型
+        def_val = str((models.get("defaults") or {}).get("model") or "")
+        if def_val and _is_existing_path(def_val):
+            return str(Path(def_val).expanduser())
+        # 兜底取第一个本地存在的模型
+        for it in items:
+            val = str(it.get("value") or "")
+            if val and _is_existing_path(val):
+                return str(Path(val).expanduser())
+    except Exception:
+        pass
+    try:
+        mods = import_official_magi2()
+        discovered = mods["paths"].discover_models("model") or {}
+        if hint and hint in discovered:
+            return str(discovered[hint])
+        for p in discovered.values():
+            return str(p)
+    except Exception:
+        pass
+    return ""
+
+
+def _deep_release_magi2_memory(
+    drop_kept_ram: bool = False,
+    trim_ws: bool = True,
+    unload_comfy_models: bool = False,
+) -> None:
+    """按严格物理释放顺序回收 MAGI-2 锁页内存、CuPy 内存池、显存与 Windows 工作集。"""
+    if drop_kept_ram:
+        for _mname, _mod in list(sys.modules.items()):
+            if _mod is not None and (_mname == "kept_ram" or _mname.endswith(".kept_ram")):
+                _drop_fn = getattr(_mod, "drop", None)
+                if callable(_drop_fn):
+                    try:
+                        _drop_fn()
+                    except Exception:
+                        pass
+    try:
+        import comfy.model_management as mm
+        if unload_comfy_models:
+            mm.unload_all_models()
+        mm.soft_empty_cache()
+    except Exception:
+        pass
+    # 双次 GC：打破层 hook 循环引用，促使 weakref.finalize（VirtualFree/cudaHostUnregister）立即触发
+    gc.collect()
+    gc.collect()
+    if torch.cuda.is_available():
+        try:
+            torch.cuda.synchronize()
+        except Exception:
+            pass
+        try:
+            torch.cuda.empty_cache()
+            torch.cuda.ipc_collect()
+        except Exception:
+            pass
+        # 归还 PyTorch CachingHostAllocator 囤积的锁页内存（empty_cache 不释放 host pinned）
+        try:
+            if hasattr(torch._C, "_host_emptyCache"):
+                torch._C._host_emptyCache()
+        except Exception:
+            pass
+    # 归还 CuPy 独立 GPU 池与锁页内存池（仅在已导入时清理，不触发额外导入）
+    cp = sys.modules.get("cupy")
+    if cp is not None:
+        try:
+            cp.get_default_memory_pool().free_all_blocks()
+        except Exception:
+            pass
+        try:
+            cp.get_default_pinned_memory_pool().free_all_blocks()
+        except Exception:
+            pass
+    # Windows 惰性工作集收缩：促使系统立即回收已释放的空闲物理页
+    if trim_ws and os.name == "nt":
+        try:
+            import ctypes
+            k32 = ctypes.windll.kernel32
+            handle = k32.GetCurrentProcess()
+            try:
+                k32.SetProcessWorkingSetSize(handle, ctypes.c_size_t(-1), ctypes.c_size_t(-1))
+            except Exception:
+                pass
+            try:
+                psapi = ctypes.windll.psapi
+                psapi.EmptyWorkingSet(handle)
+            except Exception:
+                pass
+        except Exception:
+            pass
 
 
 def _is_existing_path(val):
@@ -466,6 +609,8 @@ class BanZhang_MAGI2Studio:
         # 底层 MAGI2LoadModel 对非 EntroPack 模型遇到 ram_gb <= 0 会覆盖为自动吃满空闲 RAM；
         # 传 0.01 (10MB) 可真正实现“禁用内存缓存”，避免 16G 内存机器逻辑反转。
         eff_ram_gb_arg = 0.01 if (not is_entropack and ram_cache_gb <= 0.0) else ram_cache_gb
+        ep_compute_raw = str(cfg.get("entropack_compute") or "Auto")
+        entropack_compute = plan.get("entropack_compute", "BF16 (Exact)") if ep_compute_raw == "Auto" else ep_compute_raw
 
         print(
             "🎬 [班长·MAGI-2全能引擎] GPU: {} ({}) | 空闲显存 {:.1f}/{:.1f}G | 可用内存 {:.1f}/{:.1f}G{}".format(
@@ -479,13 +624,14 @@ class BanZhang_MAGI2Studio:
             )
         )
         print(
-            "⚙️ [班长·MAGI-2调度] 策略={} | 显存缓存={}G | 内存缓存={}G | 专家批次={} | 分块={} | 注意力={}".format(
+            "⚙️ [班长·MAGI-2调度] 策略={} | 显存缓存={}G | 内存缓存={}G | 专家批次={} | 分块={} | 注意力={}{}".format(
                 "手动覆写" if manual_hw else strategy,
                 vram_cache_gb,
                 ram_cache_gb,
                 experts_per_batch,
                 token_chunk,
                 attention_backend,
+                " | EntroPack计算={}".format(entropack_compute) if is_entropack else "",
             )
         )
         sec_label = "单帧" if seconds <= 0 else "{}s".format(seconds)
@@ -500,9 +646,9 @@ class BanZhang_MAGI2Studio:
             )
         )
 
-        # 3. 加载主模型（调用官方 MAGI2LoadModel）
+        # 3. 加载主模型（调用官方 MAGI2LoadModel，兼容透传 entropack_compute）
         loader = nodes_mod.MAGI2LoadModel()
-        (model_bundle,) = loader.load(
+        _load_kw = dict(
             model=model_name_arg,
             ram_gb=eff_ram_gb_arg,
             vram_preset=vram_preset,
@@ -514,6 +660,13 @@ class BanZhang_MAGI2Studio:
             direct_io=direct_io,
             model_path_override=model_override,
         )
+        try:
+            import inspect
+            if "entropack_compute" in inspect.signature(loader.load).parameters:
+                _load_kw["entropack_compute"] = entropack_compute
+        except Exception:
+            pass
+        (model_bundle,) = loader.load(**_load_kw)
 
         # 4. 挂载加速 LoRA（按用户选择或自动推荐；若工作流残留旧 LoRA 不存在则自动回退）
         lora_sel = str(cfg.get("lora") or "auto").strip().strip('"').strip("'").strip()
@@ -774,11 +927,9 @@ class BanZhang_MAGI2Studio:
                 raise
             # 非手动覆写模式触发 OOM 时，自动清显存并切换底层 Auto 安全模式降配抢救一次
             print("⚠️ [班长·MAGI-2] 检测到显存不足，自动切换至安全防爆模式降配重试…")
-            gc.collect()
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+            _deep_release_magi2_memory(drop_kept_ram=False, trim_ws=False, unload_comfy_models=False)
             rescue_vram = max(0.0, round(vram_cache_gb * 0.4, 1))
-            (rescue_bundle,) = loader.load(
+            _rescue_kw = dict(
                 model=model_name_arg,
                 ram_gb=eff_ram_gb_arg,
                 vram_preset="Auto (Detect GPU)",
@@ -790,6 +941,9 @@ class BanZhang_MAGI2Studio:
                 direct_io=direct_io,
                 model_path_override=model_override,
             )
+            if "entropack_compute" in _load_kw:
+                _rescue_kw["entropack_compute"] = entropack_compute
+            (rescue_bundle,) = loader.load(**_rescue_kw)
             if lora_sel and lora_sel.lower() != "none":
                 lora_loader = nodes_mod.MAGI2W4A8LoadLoRA()
                 lora_override = lora_sel if _is_existing_path(lora_sel) else ""
@@ -805,14 +959,15 @@ class BanZhang_MAGI2Studio:
             model_bundle = rescue_bundle
             samples_dict, sampler_report = _run_sample(model_bundle)
 
-        # 8.5 可选 Refiner 1 步高清放大精修（12.5 fps → ~2x 分辨率 & 25 fps，声音原样保留）
+        # 8.5 可选 Refiner 1 步高清放大精修（自动倍帧：12.5→25 / 25→50 fps + 自动分块防爆显存，声音原样保留）
         refiner_note = ""
         if bool(cfg.get("refiner_enable", False)):
             refiner_mod = mods.get("refiner")
             if refiner_mod is None:
                 raise RuntimeError("当前内置引擎缺少 Refiner 模块，无法启用精修。")
-            if float(samples_dict.get("fps", fps)) != 12.5:
-                raise ValueError("Refiner 精修会自动将帧率翻倍至 25 fps，请先把「帧率」设为 12.5 fps 再开启精修。")
+            _in_fps = float(samples_dict.get("fps", fps))
+            if _in_fps not in (12.5, 25.0):
+                raise ValueError("Refiner 精修仅支持 12.5 fps 或 25 fps 输入（自动倍帧至 25 / 50 fps），请先调整帧率。")
 
             def _resolve_refiner_file(sel_val, is_adapter):
                 s = str(sel_val or "auto").strip().strip('"').strip("'").strip()
@@ -901,11 +1056,12 @@ class BanZhang_MAGI2Studio:
                 )
             finally:
                 del r_weights
-                mm.soft_empty_cache()
+                _deep_release_magi2_memory(drop_kept_ram=False, trim_ws=False, unload_comfy_models=False)
             r_sec = time.perf_counter() - r_t0
             width, height = r_w, r_h
-            refiner_note = "已开启 ({}x{} @ 25fps, 耗时 {:.1f}s)".format(r_w, r_h, r_sec)
-            print("✨ [班长·MAGI-2 Refiner] 精修完成，耗时 {:.1f}s".format(r_sec))
+            _out_fps = float(samples_dict.get("fps", _in_fps * 2.0))
+            refiner_note = "已开启 ({}x{} @ {:g}fps, 耗时 {:.1f}s)".format(r_w, r_h, _out_fps, r_sec)
+            print("✨ [班长·MAGI-2 Refiner] 精修完成（自动分块防爆显存），耗时 {:.1f}s".format(r_sec))
 
         # 9. 解码（调用官方 MAGI2Decode）
         decode_node = nodes_mod.MAGI2Decode()
@@ -921,6 +1077,25 @@ class BanZhang_MAGI2Studio:
         # 单帧模式开启 Refiner 时，底层按 25fps 尾帧对齐会补出 1 帧重复帧；裁剪回单帧
         if seconds <= 0 and bool(cfg.get("refiner_enable", False)) and hasattr(images, "shape") and int(images.shape[0]) > 1:
             images = images[:1]
+
+        hotness_line = ""
+        if is_entropack:
+            try:
+                from .._magi2_engine.backend.expert_hotness import get_hotness_summary
+                _ep_dir = model_override or model_sel
+                if _ep_dir and _is_existing_path(_ep_dir):
+                    _hs = get_hotness_summary(_ep_dir)
+                    if _hs.get("runs", 0) > 0:
+                        hotness_line = "热点缓存: 已累计 {} 次采样 · {} · 已观测 {} 块 (冷块 {}, 零激活专家 {}/{})".format(
+                            _hs["runs"],
+                            "层内热点优先调度已激活" if _hs["runs"] >= 2 else "首次画像已保存(下次自动生效)",
+                            _hs["total_slabs"],
+                            _hs["cold_slabs"],
+                            _hs["zero_experts"],
+                            _hs["total_experts"],
+                        )
+            except Exception:
+                pass
 
         elapsed = time.time() - t0
         report_lines = [
@@ -943,9 +1118,22 @@ class BanZhang_MAGI2Studio:
             ),
             "总耗时: {:.1f} 秒".format(elapsed),
         ]
+        if hotness_line:
+            report_lines.insert(4, hotness_line)
         if sampler_report:
             report_lines.append("")
             report_lines.append(str(sampler_report))
+
+        # 显式解除局部大对象引用，再深度释放锁页内存、CuPy 池、显存与 Windows 工作集
+        samples_dict = None
+        decode_node = None
+        model_bundle = None
+        positive_cond = None
+        latent_dict = None
+        ref_latents = None
+        sampler_node = None
+        loader = None
+        _deep_release_magi2_memory(drop_kept_ram=False, trim_ws=True, unload_comfy_models=False)
 
         return (images, audio, float(fps_out), "\n".join(report_lines))
 

@@ -36,12 +36,12 @@ const CANVAS_PRESETS = {
         desc: "横屏宽画幅",
         defaultIdx: 6,
         sizes: [
-            { w: 1344, h: 768, tag: "超清原生" },
-            { w: 1280, h: 720, tag: "720p" },
+            { w: 1280, h: 720, tag: "720p 上限" },
             { w: 1120, h: 640, tag: "高清" },
             { w: 1024, h: 576, tag: "" },
             { w: 896, h: 512, tag: "540p" },
             { w: 800, h: 448, tag: "均衡" },
+            { w: 736, h: 416, tag: "标清" },
             { w: 640, h: 352, tag: "推荐 · 精修起手" },
             { w: 576, h: 320, tag: "极速草图" },
         ],
@@ -51,12 +51,12 @@ const CANVAS_PRESETS = {
         desc: "竖屏短视频",
         defaultIdx: 6,
         sizes: [
-            { w: 768, h: 1344, tag: "超清原生" },
-            { w: 720, h: 1280, tag: "720p" },
+            { w: 720, h: 1280, tag: "720p 上限" },
             { w: 640, h: 1120, tag: "高清" },
             { w: 576, h: 1024, tag: "" },
             { w: 512, h: 896, tag: "540p" },
             { w: 448, h: 800, tag: "均衡" },
+            { w: 416, h: 736, tag: "标清" },
             { w: 352, h: 640, tag: "推荐 · 精修起手" },
             { w: 320, h: 576, tag: "极速草图" },
         ],
@@ -64,9 +64,8 @@ const CANVAS_PRESETS = {
     "1:1": {
         label: "1:1",
         desc: "方形构图",
-        defaultIdx: 4,
+        defaultIdx: 3,
         sizes: [
-            { w: 1024, h: 1024, tag: "超清" },
             { w: 896, h: 896, tag: "高清" },
             { w: 768, h: 768, tag: "中清" },
             { w: 640, h: 640, tag: "均衡" },
@@ -77,9 +76,8 @@ const CANVAS_PRESETS = {
     "4:3": {
         label: "4:3",
         desc: "经典横屏",
-        defaultIdx: 4,
+        defaultIdx: 3,
         sizes: [
-            { w: 1152, h: 864, tag: "超清" },
             { w: 1024, h: 768, tag: "高清" },
             { w: 896, h: 672, tag: "中清" },
             { w: 768, h: 576, tag: "均衡" },
@@ -90,9 +88,8 @@ const CANVAS_PRESETS = {
     "3:4": {
         label: "3:4",
         desc: "经典竖屏",
-        defaultIdx: 4,
+        defaultIdx: 3,
         sizes: [
-            { w: 864, h: 1152, tag: "超清" },
             { w: 768, h: 1024, tag: "高清" },
             { w: 672, h: 896, tag: "中清" },
             { w: 576, h: 768, tag: "均衡" },
@@ -105,7 +102,7 @@ const CANVAS_PRESETS = {
         desc: "电影宽银幕",
         defaultIdx: 3,
         sizes: [
-            { w: 1344, h: 576, tag: "超清" },
+            { w: 1280, h: 544, tag: "720p 上限" },
             { w: 1120, h: 480, tag: "高清" },
             { w: 896, h: 384, tag: "均衡" },
             { w: 736, h: 320, tag: "推荐" },
@@ -169,6 +166,7 @@ const DEFAULT_CFG = {
     token_chunk: 1024,
     tile_size: -1,
     attention_backend: "Auto",
+    entropack_compute: "Auto",
     sampler_name: "euler",
     scheduler: "magi2_shifted",
     speed_mode: "Exact",
@@ -351,12 +349,63 @@ const DEFAULT_CFG = {
 .bzm-seg-btn.active-dark{background:var(--bm-btn-dark);color:#FFFFFF;box-shadow:0 2px 6px rgba(24,24,27,.22)}
 
 .bzm-textarea{
-    width:100%;min-height:92px;flex:1;resize:none;border:1px solid var(--bm-line-soft);border-radius:10px;
-    padding:8px 9px;font-size:12px;line-height:1.45;color:var(--bm-ink);
+    width:100%;min-height:84px;flex:1;resize:none;border:1px solid var(--bm-line-soft);border-radius:10px;
+    padding:8px 10px;font-size:12px;line-height:1.5;color:var(--bm-ink);
     background:var(--bm-surf);outline:none;font-family:inherit;user-select:text;
-    margin-top:8px;transition:border-color .15s ease;
+    margin-top:8px;transition:border-color .15s ease,background .15s ease;
 }
 .bzm-textarea:focus{border-color:var(--bm-accent);background:var(--bm-card)}
+
+/* 创作控制台 · 专业 2×2 规格网格与统一控件语言 */
+.bzm-mode-badge{font-size:10px;font-weight:600;color:var(--bm-ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bzm-ctrl-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.bzm-ctrl-cell{
+    background:var(--bm-surf);border:1px solid var(--bm-line-soft);border-radius:10px;
+    padding:7px 9px;display:flex;flex-direction:column;gap:6px;min-width:0;
+    transition:opacity .15s ease,border-color .15s ease;
+}
+.bzm-ctrl-cell:focus-within{border-color:var(--bm-accent2)}
+.bzm-ctrl-cell.span-2{grid-column:1 / -1}
+.bzm-ctrl-cell.is-muted{opacity:.48}
+.bzm-ctrl-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:18px}
+.bzm-ctrl-lbl{font-size:10.5px;font-weight:700;color:var(--bm-ink2);white-space:nowrap}
+.bzm-ctrl-tools{display:inline-flex;align-items:center;gap:3px;flex-wrap:nowrap}
+.bzm-mini-pill{
+    padding:1px 6px;font-size:10px;font-weight:600;border-radius:6px;
+    border:1px solid var(--bm-line-soft);background:var(--bm-card);color:var(--bm-ink3);
+    cursor:pointer;line-height:1.45;font-family:inherit;transition:all .12s ease;white-space:nowrap;
+}
+.bzm-mini-pill:hover{border-color:var(--bm-accent2);color:var(--bm-ink)}
+.bzm-mini-pill.active{background:var(--bm-accent);border-color:var(--bm-accent);color:#fff}
+
+.bzm-canvas-bar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px}
+.bzm-canvas-bar .bzm-dd{min-width:0}
+.bzm-canvas-bar .bzm-dd-btn{height:26px;width:100%;justify-content:space-between;padding:0 8px}
+.bzm-dim-pair{
+    display:inline-flex;align-items:center;gap:2px;height:26px;padding:0 6px;
+    background:var(--bm-card);border:1px solid var(--bm-line);border-radius:8px;
+}
+.bzm-dim-pair:focus-within{border-color:var(--bm-accent)}
+.bzm-bare-num{
+    border:none;background:transparent;color:var(--bm-ink);font-size:11.5px;font-weight:600;
+    font-family:'Consolas','Segoe UI',monospace;text-align:center;outline:none;padding:0;
+    user-select:text;-moz-appearance:textfield;
+}
+.bzm-bare-num::-webkit-outer-spin-button,.bzm-bare-num::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.bzm-input-unit{
+    display:flex;align-items:center;gap:4px;height:26px;padding:0 8px;
+    background:var(--bm-card);border:1px solid var(--bm-line);border-radius:8px;
+}
+.bzm-input-unit:focus-within{border-color:var(--bm-accent)}
+.bzm-input-unit .bzm-bare-num{flex:1;width:100%;text-align:left}
+.bzm-unit-txt{font-size:10px;font-weight:600;color:var(--bm-ink3);white-space:nowrap;user-select:none}
+.bzm-sec-val{
+    display:inline-flex;align-items:center;gap:2px;height:20px;padding:0 6px;
+    background:var(--bm-card);border:1px solid var(--bm-line);border-radius:6px;
+}
+.bzm-sec-val:focus-within{border-color:var(--bm-accent)}
+.bzm-hw-strat{margin-top:8px;padding-top:8px;border-top:1px dashed var(--bm-line-soft)}
+.bzm-hw-strat-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}
 
 .bzm-hint{font-size:10.5px;color:var(--bm-ink3);margin-top:4px}
 .bzm-row{display:flex;align-items:center;gap:6px;margin-top:8px}
@@ -423,20 +472,69 @@ const DEFAULT_CFG = {
 .bzm-lslot.cur{background:var(--bm-lslot-cur);box-shadow:0 0 0 1px #6366F1}
 
 .bzm-mon-body{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:stretch}
-.bzm-mon-body.no-film{grid-template-columns:1fr}
 .bzm-chart-box{
     background:var(--bm-surf);border:1px solid var(--bm-card-bd);border-radius:10px;padding:7px 9px;
-    display:flex;flex-direction:column;justify-content:space-between;
+    display:flex;flex-direction:column;justify-content:space-between;min-width:0;
 }
-.bzm-chart-hd{display:flex;justify-content:space-between;align-items:center;font-size:10px;color:var(--bm-ink3);margin-bottom:4px}
-.bzm-chart-svg{width:100%;height:68px;display:block}
-.bzm-chart-ft{display:flex;justify-content:space-between;font-size:10px;color:var(--bm-ink3);font-family:'Consolas',monospace;margin-top:3px}
+.bzm-radar-hd{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;flex-wrap:wrap}
+.bzm-radar-title{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;color:var(--bm-ink2);white-space:nowrap}
+.bzm-radar-badge{
+    font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:999px;
+    background:var(--bm-accent-soft);color:var(--bm-accent-ink);border:1px solid var(--bm-accent-bd);
+    font-family:'Consolas',monospace;
+}
+.bzm-radar-badge.live{background:var(--bm-lime-bg);color:var(--bm-lime-ink);border-color:var(--bm-lime-bd)}
+.bzm-radar-filters{display:inline-flex;align-items:center;gap:3px;flex-wrap:nowrap}
+.bzm-rf-btn{
+    padding:1px 5px;font-size:9.5px;font-weight:600;border-radius:6px;
+    border:1px solid var(--bm-line-soft);background:transparent;color:var(--bm-ink3);
+    cursor:pointer;line-height:1.45;font-family:inherit;transition:all .12s ease;white-space:nowrap;
+}
+.bzm-rf-btn:hover{border-color:var(--bm-accent2);color:var(--bm-ink)}
+.bzm-rf-btn.active{background:var(--bm-accent);color:#fff;border-color:var(--bm-accent)}
+.bzm-rf-btn[data-rfilter="zero"].active{background:#F43F5E;border-color:#F43F5E;color:#fff}
+.bzm-rf-btn[data-rfilter="vram"].active{background:#6366F1;border-color:#6366F1;color:#fff}
+.bzm-rf-btn[data-rfilter="ram"].active{background:#10B981;border-color:#10B981;color:#fff}
+.bzm-rf-btn[data-rfilter="active"].active{background:#0EA5E9;border-color:#0EA5E9;color:#fff}
+.bzm-rf-clear{
+    padding:1px 5px;font-size:10px;border-radius:6px;border:1px solid var(--bm-line-soft);
+    background:transparent;color:var(--bm-ink3);cursor:pointer;line-height:1.35;margin-left:1px;
+}
+.bzm-rf-clear:hover{border-color:#F43F5E;color:#F43F5E}
+.bzm-radar-wrap{
+    position:relative;width:100%;height:88px;border-radius:7px;overflow:hidden;
+    border:1px solid var(--bm-line-soft);background:var(--bm-well);cursor:crosshair;
+}
+.bzm-radar-canvas{width:100%;height:100%;display:block}
+.bzm-radar-legend{
+    display:flex;align-items:center;gap:8px;font-size:9.5px;color:var(--bm-ink3);margin-top:4px;
+    flex-wrap:wrap;line-height:1.2;
+}
+.bzm-radar-leg-it{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.bzm-radar-dot{width:7px;height:7px;border-radius:2px;display:inline-block;flex:0 0 auto}
+.bzm-radar-ft{
+    display:flex;justify-content:space-between;align-items:center;gap:6px;
+    font-size:10px;color:var(--bm-ink3);font-family:'Consolas',monospace;margin-top:4px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.bzm-radar-ft.hovering{color:var(--bm-ink-strong);font-weight:600}
 
 .bzm-film-box{
     position:relative;background:#0F172A;border:1px solid var(--bm-film-bd);border-radius:10px;
     overflow:hidden;min-height:110px;max-height:190px;display:flex;align-items:center;justify-content:center;
+    min-width:0;
 }
 .bzm-film-box img{width:100%;height:100%;object-fit:contain;display:block}
+.bzm-film-empty{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+    padding:12px 10px;text-align:center;color:#94A3B8;user-select:none;
+}
+.bzm-film-empty-ico{
+    width:28px;height:28px;border-radius:8px;border:1px dashed rgba(148,163,184,.35);
+    display:flex;align-items:center;justify-content:center;font-size:13px;color:#64748B;
+}
+.bzm-film-empty-txt{font-size:10.5px;font-weight:600;color:#CBD5E1}
+.bzm-film-empty-sub{font-size:9.5px;color:#64748B}
 .bzm-film-tag{
     position:absolute;left:7px;bottom:7px;background:rgba(15,23,42,.78);color:#F8FAFC;
     padding:2px 7px;border-radius:999px;font-size:10px;font-weight:600;backdrop-filter:blur(4px);
@@ -715,48 +813,277 @@ function createMeterRow(label, segClass) {
     };
 }
 
-function renderScheduleSvg(svg, steps, currentStep, videoShift, audioShift) {
-    const n = Math.max(2, Number(steps) || 6);
-    const cur = Math.max(0, Number(currentStep) || 0);
-    const vs = Number(videoShift) || 7.0;
-    const as = Number(audioShift) || 3.0;
-    const W = 280;
-    const H = 68;
-    const padX = 10;
-    const padY = 8;
-    const usableW = W - padX * 2;
-    const usableH = H - padY * 2;
+function computeLayerRadarStats(radarData) {
+    if (!radarData || !radarData.has_data || !Array.isArray(radarData.layers)) return null;
+    if (radarData._layerStats) return radarData._layerStats;
+    const layers = radarData.layers;
+    const nLayers = layers.length;
+    const epl = Math.max(1, Number(radarData.experts_per_layer) || 256);
+    const chunk = Math.max(1, Number(radarData.chunk_experts) || 64);
+    const counts = radarData.counts || [];
+    const tiers = radarData.tiers || [];
 
-    const ptsV = [];
-    const ptsA = [];
-    for (let i = 0; i <= n; i++) {
-        const u = 1.0 - i / n;
-        const x = padX + (i / n) * usableW;
-        const yV = padY + (1.0 - shiftCurve(u, vs)) * usableH;
-        const yA = padY + (1.0 - shiftCurve(u, as)) * usableH;
-        ptsV.push([x, yV]);
-        ptsA.push([x, yA]);
+    const stats = [];
+    let maxZero = 0;
+    let maxTokens = 1;
+    let minTokens = Infinity;
+
+    for (let li = 0; li < nLayers; li++) {
+        const row = counts[li] || [];
+        const trow = tiers[li] || [];
+        let active = 0;
+        let zero = 0;
+        let vramAct = 0;
+        let ramAct = 0;
+        let diskAct = 0;
+        let vramTot = 0;
+        let ramTot = 0;
+        let diskTot = 0;
+        let sumTokens = 0;
+
+        for (let ei = 0; ei < epl; ei++) {
+            const c = Number(row[ei] || 0);
+            const ci = Math.min(Math.max(0, trow.length - 1), Math.floor(ei / chunk));
+            const tier = trow[ci] || 0; // 2=显存, 1=内存, 0=硬盘
+            if (tier === 2) vramTot++;
+            else if (tier === 1) ramTot++;
+            else diskTot++;
+
+            if (c > 0) {
+                active++;
+                sumTokens += c;
+                if (tier === 2) vramAct++;
+                else if (tier === 1) ramAct++;
+                else diskAct++;
+            } else {
+                zero++;
+            }
+        }
+        if (zero > maxZero) maxZero = zero;
+        if (sumTokens > maxTokens) maxTokens = sumTokens;
+        if (sumTokens > 0 && sumTokens < minTokens) minTokens = sumTokens;
+        stats.push({
+            layerNo: layers[li],
+            total: epl,
+            active,
+            zero,
+            vramAct,
+            ramAct,
+            diskAct,
+            vramTot,
+            ramTot,
+            diskTot,
+            sumTokens,
+        });
     }
-    const toPath = (pts) => pts.map((p, idx) => `${idx === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+    if (!Number.isFinite(minTokens)) minTokens = 0;
+    const result = { stats, maxZero, maxTokens, minTokens };
+    radarData._layerStats = result;
+    return result;
+}
 
-    let dots = "";
-    for (let i = 0; i < n; i++) {
-        const done = i < cur;
-        const active = i === cur && cur > 0;
-        const rV = active ? 3.8 : 2.5;
-        const rA = active ? 3.5 : 2.2;
-        dots += `<circle cx="${ptsV[i][0].toFixed(1)}" cy="${ptsV[i][1].toFixed(1)}" r="${rV}" fill="${done || active ? "#10B981" : "var(--bm-chart-dot-v)"}" />`;
-        dots += `<circle cx="${ptsA[i][0].toFixed(1)}" cy="${ptsA[i][1].toFixed(1)}" r="${rA}" fill="${done || active ? "#FB923C" : "var(--bm-chart-dot-a)"}" />`;
+function renderExpertRadarCanvas(canvas, radarData, filterMode, isDark, hoverCell) {
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const cssW = Math.max(180, Math.round(rect.width || canvas.clientWidth || 300));
+    const cssH = Math.max(64, Math.round(rect.height || canvas.clientHeight || 88));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const needW = Math.round(cssW * dpr);
+    const needH = Math.round(cssH * dpr);
+    if (canvas.width !== needW || canvas.height !== needH) {
+        canvas.width = needW;
+        canvas.height = needH;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const bg = isDark ? "#0B1120" : "#F8FAFC";
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    if (!radarData || !radarData.has_data || !Array.isArray(radarData.layers) || !radarData.layers.length) {
+        // 空态占位微柱槽 + 中文提示
+        const padX = 8;
+        const padTop = 8;
+        const padBot = 10;
+        const plotW = Math.max(10, cssW - padX * 2);
+        const plotH = Math.max(10, cssH - padTop - padBot);
+        const step = plotW / 36;
+        const bw = Math.max(2, step - 2);
+        ctx.fillStyle = isDark ? "rgba(148,163,184,0.08)" : "rgba(15,23,42,0.06)";
+        for (let i = 0; i < 36; i++) {
+            const bh = plotH * (0.38 + 0.24 * Math.sin(i * 0.45));
+            ctx.fillRect(padX + i * step, padTop + plotH - bh, bw, bh);
+        }
+        ctx.fillStyle = isDark ? "#94A3B8" : "#64748B";
+        ctx.font = "11px 'Microsoft YaHei', sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("运行 EntroPack 模型一次后，自动绘制 36 层专家雷达", cssW / 2, cssH / 2);
+        return;
     }
 
-    svg.innerHTML = `
-        <line x1="${padX}" y1="${padY}" x2="${W - padX}" y2="${padY}" stroke="var(--bm-chart-grid)" stroke-width="1"/>
-        <line x1="${padX}" y1="${H / 2}" x2="${W - padX}" y2="${H / 2}" stroke="var(--bm-chart-grid)" stroke-width="1"/>
-        <line x1="${padX}" y1="${H - padY}" x2="${W - padX}" y2="${H - padY}" stroke="var(--bm-chart-grid-b)" stroke-width="1"/>
-        <path d="${toPath(ptsV)}" fill="none" stroke="#10B981" stroke-width="1.8" stroke-linecap="round"/>
-        <path d="${toPath(ptsA)}" fill="none" stroke="#FB923C" stroke-width="1.6" stroke-dasharray="3,2" stroke-linecap="round"/>
-        ${dots}
-    `;
+    const computed = computeLayerRadarStats(radarData);
+    if (!computed || !computed.stats.length) return;
+    const { stats, maxZero, maxTokens, minTokens } = computed;
+    const nLayers = stats.length;
+
+    const padX = 6;
+    const padTop = 6;
+    const axisH = 13;
+    const padBot = axisH + 2;
+    const plotW = Math.max(10, cssW - padX * 2);
+    const plotH = Math.max(16, cssH - padTop - padBot);
+    const baseY = padTop + plotH;
+
+    // 柔和水平参考线（50% 与 100%）
+    ctx.strokeStyle = isDark ? "rgba(148,163,184,0.10)" : "rgba(15,23,42,0.07)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 3]);
+    for (const frac of [0, 0.5]) {
+        const gy = Math.round(padTop + plotH * frac) + 0.5;
+        ctx.beginPath(); ctx.moveTo(padX, gy); ctx.lineTo(cssW - padX, gy); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // 基线
+    ctx.strokeStyle = isDark ? "rgba(148,163,184,0.20)" : "rgba(15,23,42,0.14)";
+    ctx.beginPath(); ctx.moveTo(padX, Math.round(baseY) + 0.5); ctx.lineTo(cssW - padX, Math.round(baseY) + 0.5); ctx.stroke();
+
+    const colW = plotW / nLayers;
+    const gap = colW >= 7 ? 2 : (colW >= 4.5 ? 1.4 : 0.8);
+    const barW = Math.max(2, colW - gap);
+    const hoverLi = (hoverCell && hoverCell.li >= 0 && hoverCell.li < nLayers) ? hoverCell.li : -1;
+
+    const trackBg = isDark ? "rgba(51,65,85,0.26)" : "rgba(226,232,240,0.75)";
+    const cVram = "#6366F1"; // 显存常驻：蓝紫
+    const cRam = "#10B981";  // 内存缓存：翡翠绿
+    const cDisk = "#F59E0B"; // 硬盘直读：琥珀橙
+    const cZero = "#F43F5E"; // 零激活：玫红
+
+    const drawBarSeg = (x, yTop, w, h, color) => {
+        if (h <= 0.2) return;
+        ctx.fillStyle = color;
+        ctx.fillRect(x, yTop, w, h);
+    };
+
+    for (let li = 0; li < nLayers; li++) {
+        const st = stats[li];
+        const x = padX + li * colW + gap * 0.5;
+        const isDimmed = hoverLi >= 0 && hoverLi !== li;
+        ctx.globalAlpha = isDimmed ? 0.38 : 1.0;
+
+        // 统一柱槽底色，让结构整齐清爽
+        ctx.fillStyle = trackBg;
+        ctx.fillRect(x, padTop, barW, plotH);
+
+        if (filterMode === "zero") {
+            // 零活模式：按全层最大零活数动态满量程放大，精准锁定零活扎堆的层
+            if (st.zero > 0) {
+                const denom = Math.max(1, maxZero);
+                const h = Math.max(3, (st.zero / denom) * plotH);
+                drawBarSeg(x, baseY - h, barW, h, cZero);
+            }
+        } else if (filterMode === "vram") {
+            const frac = st.vramTot / Math.max(1, st.total);
+            if (frac > 0) {
+                const h = Math.max(2.5, frac * plotH);
+                drawBarSeg(x, baseY - h, barW, h, cVram);
+            }
+        } else if (filterMode === "ram") {
+            const frac = st.ramTot / Math.max(1, st.total);
+            if (frac > 0) {
+                const h = Math.max(2.5, frac * plotH);
+                drawBarSeg(x, baseY - h, barW, h, cRam);
+            }
+        } else if (filterMode === "active") {
+            // 激活模式：按该层总路由热度做相对高度 + 天蓝渐变，一眼看清热层与冷层
+            if (st.active > 0) {
+                const span = Math.max(1, maxTokens - minTokens);
+                const heat = maxTokens > minTokens ? ((st.sumTokens - minTokens) / span) : 1;
+                const h = Math.max(4, (0.28 + 0.72 * heat) * plotH);
+                const alpha = 0.55 + 0.45 * heat;
+                drawBarSeg(x, baseY - h, barW, h, `rgba(14,165,233,${alpha.toFixed(2)})`);
+            }
+        } else {
+            // 全部模式：36 层堆叠柱（从底到顶：显存常驻 → 内存缓存 → 硬盘直读 → 顶部零活玫红帽）
+            // 若该层有零活，即便比例极小也保留 3px 可见玫红帽，绝不被激活块吞没
+            const total = Math.max(1, st.total);
+            let zeroH = 0;
+            if (st.zero > 0) {
+                zeroH = Math.max(3, (st.zero / total) * plotH);
+                zeroH = Math.min(plotH, zeroH);
+            }
+            const actSpace = Math.max(0, plotH - zeroH - (zeroH > 0 && st.active > 0 ? 1 : 0));
+            const actTotal = Math.max(1, st.active);
+            const hVram = st.vramAct > 0 ? Math.max(1.5, (st.vramAct / actTotal) * actSpace) : 0;
+            const hRam = st.ramAct > 0 ? Math.max(1.5, (st.ramAct / actTotal) * actSpace) : 0;
+            const hDisk = st.diskAct > 0 ? Math.max(0, actSpace - hVram - hRam) : 0;
+
+            let curY = baseY;
+            if (hVram > 0) {
+                const hh = Math.min(hVram, curY - padTop);
+                curY -= hh;
+                drawBarSeg(x, curY, barW, hh, cVram);
+            }
+            if (hRam > 0) {
+                const hh = Math.min(hRam, curY - padTop);
+                curY -= hh;
+                drawBarSeg(x, curY, barW, hh, cRam);
+            }
+            if (hDisk > 0) {
+                const hh = Math.min(hDisk, curY - padTop);
+                curY -= hh;
+                drawBarSeg(x, curY, barW, hh, cDisk);
+            }
+            if (zeroH > 0) {
+                drawBarSeg(x, padTop, barW, zeroH, cZero);
+            }
+        }
+
+        // 悬停柱外框高亮
+        if (li === hoverLi) {
+            ctx.globalAlpha = 1.0;
+            ctx.strokeStyle = isDark ? "rgba(248,250,252,0.88)" : "rgba(15,23,42,0.75)";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x - 0.5, padTop - 0.5, barW + 1, plotH + 1);
+        }
+    }
+    ctx.globalAlpha = 1.0;
+
+    // 零活模式右上角轻标尺提示（说明已按峰值自动放大）
+    if (filterMode === "zero") {
+        ctx.fillStyle = isDark ? "rgba(244,63,94,0.85)" : "rgba(225,29,72,0.85)";
+        ctx.font = "9.5px Consolas, 'Microsoft YaHei', monospace";
+        ctx.textAlign = "right";
+        ctx.textBaseline = "top";
+        ctx.fillText(maxZero > 0 ? `单层峰值 ${maxZero} 个零活` : "全层无零活", cssW - padX - 1, padTop + 1);
+    }
+
+    // 底部极简层号标尺（首、1/3、2/3、尾）
+    ctx.fillStyle = isDark ? "#64748B" : "#94A3B8";
+    ctx.font = "9px Consolas, monospace";
+    ctx.textBaseline = "bottom";
+    const tickIdxs = Array.from(new Set([
+        0,
+        Math.floor((nLayers - 1) / 3),
+        Math.floor(((nLayers - 1) * 2) / 3),
+        nLayers - 1,
+    ]));
+    for (const ti of tickIdxs) {
+        const tx = padX + (ti + 0.5) * colW;
+        if (ti === 0) {
+            ctx.textAlign = "left";
+            ctx.fillText(`L${stats[ti].layerNo}`, padX, cssH - 1);
+        } else if (ti === nLayers - 1) {
+            ctx.textAlign = "right";
+            ctx.fillText(`L${stats[ti].layerNo}`, cssW - padX, cssH - 1);
+        } else {
+            ctx.textAlign = "center";
+            ctx.fillText(`L${stats[ti].layerNo}`, tx, cssH - 1);
+        }
+    }
 }
 
 function fillSelectOptions(sel, items, currentValue) {
@@ -825,7 +1152,6 @@ function buildStudioUI(node) {
             </div>
         </div>
         <div class="bzm-actions">
-            <span class="bzm-pill bzm-pill-lime" data-ref="statusPill"><span class="bzm-pill-dot"></span><span data-ref="statusText">智能探测中…</span></span>
             <button type="button" class="bzm-btn" data-ref="refreshBtn" title="重新检测显存、内存与模型仓">刷新硬件</button>
             <button type="button" class="bzm-btn" data-ref="freeBtn" title="释放 ComfyUI 占用显存">释放显存</button>
             <button type="button" class="bzm-btn" data-ref="themeBtn" title="切换浅色白瓷 / 星夜暗室外观">☾ 暗室</button>
@@ -869,88 +1195,107 @@ function buildStudioUI(node) {
     createCard.innerHTML = `
         <div class="bzm-card-hd">
             <div class="bzm-card-title">创作控制台</div>
-            <span class="bzm-pill bzm-pill-indigo" data-ref="specSummary">640×352 · 5.0s · 12.5fps</span>
+            <span class="bzm-mode-badge" data-ref="modeHint">纯提示词直出 · 接参考图自动 R2V</span>
         </div>
         <div class="bzm-seg" data-ref="modeSeg">
             <button type="button" class="bzm-seg-btn" data-mode="t2v">文生音视频</button>
             <button type="button" class="bzm-seg-btn" data-mode="i2v">图生音视频</button>
             <button type="button" class="bzm-seg-btn" data-mode="a2v">声音引导</button>
         </div>
-        <div class="bzm-hint" data-ref="modeHint">纯提示词直出音视频；接入左侧「参考图像」可自动启用 R2V。</div>
         <textarea class="bzm-textarea" data-ref="promptInput" placeholder="输入画面与声音描述（支持中英文）…"></textarea>
 
-        <div class="bzm-row">
-            <span class="bzm-label">画布</span>
-            <div class="bzm-dd" data-ref="aspectDd">
-                <button type="button" class="bzm-dd-btn" data-ref="aspectBtn" title="切换画幅比例">
-                    <span data-ref="aspectLbl">16:9</span>
-                    <span class="bzm-dd-caret">▾</span>
-                </button>
-                <div class="bzm-dd-menu" style="min-width:148px" data-ref="aspectMenu"></div>
+        <div class="bzm-ctrl-grid">
+            <div class="bzm-ctrl-cell span-2">
+                <div class="bzm-ctrl-hd">
+                    <span class="bzm-ctrl-lbl">画布规格</span>
+                    <span style="font-size:10px;color:var(--bm-ink3)">16 倍数自动对齐</span>
+                </div>
+                <div class="bzm-canvas-bar">
+                    <div class="bzm-dd" data-ref="aspectDd">
+                        <button type="button" class="bzm-dd-btn" data-ref="aspectBtn" title="切换画幅比例">
+                            <span data-ref="aspectLbl">16:9</span>
+                            <span class="bzm-dd-caret">▾</span>
+                        </button>
+                        <div class="bzm-dd-menu" style="min-width:148px" data-ref="aspectMenu"></div>
+                    </div>
+                    <div class="bzm-dd" data-ref="resDd">
+                        <button type="button" class="bzm-dd-btn" data-ref="resBtn" title="选择该比例下的分辨率预设">
+                            <span data-ref="resLbl">预设</span>
+                            <span class="bzm-dd-caret">▾</span>
+                        </button>
+                        <div class="bzm-dd-menu" data-ref="resMenu"></div>
+                    </div>
+                    <div class="bzm-dim-pair" title="自定义分辨率（自动按 16 倍数对齐）">
+                        <input type="number" class="bzm-bare-num" style="width:40px" data-ref="widthNum" step="16" min="64" max="2048">
+                        <span style="color:var(--bm-ink3);font-size:10px;font-weight:700">×</span>
+                        <input type="number" class="bzm-bare-num" style="width:40px" data-ref="heightNum" step="16" min="64" max="2048">
+                    </div>
+                </div>
             </div>
-            <div class="bzm-dd" data-ref="resDd">
-                <button type="button" class="bzm-dd-btn" data-ref="resBtn" title="选择该比例下的分辨率预设">
-                    <span data-ref="resLbl">640 × 352</span>
-                    <span class="bzm-dd-caret">▾</span>
-                </button>
-                <div class="bzm-dd-menu" data-ref="resMenu"></div>
-            </div>
-            <input type="number" class="bzm-num" style="width:54px" data-ref="widthNum" step="16" min="64" max="2048" title="宽度（自动按 16 倍数对齐）">
-            <span style="color:var(--bm-ink3);font-weight:700">×</span>
-            <input type="number" class="bzm-num" style="width:54px" data-ref="heightNum" step="16" min="64" max="2048" title="高度（自动按 16 倍数对齐）">
-        </div>
 
-        <div class="bzm-row">
-            <span class="bzm-label">时长(秒)</span>
-            <div class="bzm-slider-wrap">
-                <input type="range" class="bzm-range" data-ref="secSlider" min="0" max="30" step="1">
-                <input type="number" class="bzm-num" style="width:52px" data-ref="secNum" min="0" max="30" step="1">
+            <div class="bzm-ctrl-cell span-2">
+                <div class="bzm-ctrl-hd">
+                    <span class="bzm-ctrl-lbl">视频时长</span>
+                    <div class="bzm-ctrl-tools">
+                        <div class="bzm-ctrl-tools" data-ref="secPresets">
+                            <button type="button" class="bzm-mini-pill" data-sec="0">单帧</button>
+                            <button type="button" class="bzm-mini-pill" data-sec="3">3s</button>
+                            <button type="button" class="bzm-mini-pill" data-sec="5">5s</button>
+                            <button type="button" class="bzm-mini-pill" data-sec="10">10s</button>
+                        </div>
+                        <div class="bzm-sec-val">
+                            <input type="number" class="bzm-bare-num" style="width:26px" data-ref="secNum" min="0" max="30" step="1">
+                            <span class="bzm-unit-txt">秒</span>
+                        </div>
+                    </div>
+                </div>
+                <input type="range" class="bzm-range" style="width:100%" data-ref="secSlider" min="0" max="30" step="1">
             </div>
-            <div class="bzm-chips" style="flex:0 0 auto" data-ref="secPresets">
-                <button type="button" class="bzm-chip" data-sec="0">单帧</button>
-                <button type="button" class="bzm-chip" data-sec="3">3s</button>
-                <button type="button" class="bzm-chip" data-sec="5">5s</button>
-                <button type="button" class="bzm-chip" data-sec="10">10s</button>
-            </div>
-        </div>
 
-        <div class="bzm-row">
-            <span class="bzm-label">帧率</span>
-            <div class="bzm-chips" style="flex:0 0 auto" data-ref="fpsPresets">
-                <button type="button" class="bzm-chip" data-fps="12.5">12.5</button>
-                <button type="button" class="bzm-chip" data-fps="25">25</button>
+            <div class="bzm-ctrl-cell" data-ref="fpsCell">
+                <div class="bzm-ctrl-hd">
+                    <span class="bzm-ctrl-lbl">帧率</span>
+                    <div class="bzm-ctrl-tools" data-ref="fpsPresets">
+                        <button type="button" class="bzm-mini-pill" data-fps="12.5">12.5</button>
+                        <button type="button" class="bzm-mini-pill" data-fps="25">25</button>
+                    </div>
+                </div>
+                <div class="bzm-input-unit">
+                    <input type="number" class="bzm-bare-num" data-ref="fpsNum" min="1" max="60" step="0.5" title="支持手动输入（原生最佳 12.5 / 25）">
+                    <span class="bzm-unit-txt" data-ref="fpsUnit">fps</span>
+                </div>
             </div>
-            <input type="number" class="bzm-num" style="width:60px" data-ref="fpsNum" min="1" max="60" step="0.5" title="支持手动自定义帧率（模型原生最佳为 12.5 / 25）">
-            <span class="bzm-label" style="min-width:auto;margin-left:auto">种子</span>
-            <input type="number" class="bzm-num" style="width:74px" data-ref="seedNum" step="1" min="-1" title="-1 表示每次随机种子">
-        </div>
 
-        <div class="bzm-row">
-            <span class="bzm-label">速度档</span>
-            <div class="bzm-chips" data-ref="speedPresets">
-                <button type="button" class="bzm-chip" data-sp="fast6">极速 6步</button>
-                <button type="button" class="bzm-chip" data-sp="mid10">均衡 10步</button>
-                <button type="button" class="bzm-chip" data-sp="hq16">精绘 16步</button>
+            <div class="bzm-ctrl-cell">
+                <div class="bzm-ctrl-hd">
+                    <span class="bzm-ctrl-lbl">随机种子</span>
+                    <div class="bzm-ctrl-tools">
+                        <button type="button" class="bzm-mini-pill" data-ref="seedRandBtn" title="设为 -1（每次运行自动随机）">随机</button>
+                        <button type="button" class="bzm-mini-pill" data-ref="seedRollBtn" title="摇一个固定随机种子，便于复现画面">🎲</button>
+                    </div>
+                </div>
+                <div class="bzm-input-unit">
+                    <input type="number" class="bzm-bare-num" data-ref="seedNum" step="1" min="-1" title="-1 为每次随机，正整数为固定种子">
+                    <span class="bzm-unit-txt" data-ref="seedTag">随机</span>
+                </div>
             </div>
-            <input type="number" class="bzm-num" style="width:48px" data-ref="stepsNum" min="1" max="32" step="1" title="自定义采样步数">
-            <span style="font-size:10.5px;color:var(--bm-ink3)">步</span>
-        </div>
 
-        <div class="bzm-row" style="margin-top:8px">
-            <span class="bzm-label">N卡策略</span>
-            <div class="bzm-seg" style="flex:1" data-ref="strategySeg">
-                <button type="button" class="bzm-seg-btn" data-st="conservative">保守防爆</button>
-                <button type="button" class="bzm-seg-btn" data-st="balanced">智能满载(推荐)</button>
-                <button type="button" class="bzm-seg-btn" data-st="aggressive">极限压榨</button>
-            </div>
-        </div>
-
-        <div class="bzm-row" style="margin-top:8px">
-            <span class="bzm-label">出片模式</span>
-            <div class="bzm-chips" style="flex:1" data-ref="quickSceneChips">
-                <button type="button" class="bzm-chip" style="flex:1;text-align:center" data-scene="fast_preview" title="6步 + 两段渐进低分起手加速">⚡ 极速出片</button>
-                <button type="button" class="bzm-chip" style="flex:1;text-align:center" data-scene="hd_refiner" title="6步 + 1步高清精修（12.5→25fps ~2.1x）">🎬 高清精修</button>
-                <button type="button" class="bzm-chip" style="flex:1;text-align:center" data-scene="native_hq" title="16步无 LoRA 纯底模精绘">💎 原生精绘</button>
+            <div class="bzm-ctrl-cell span-2">
+                <div class="bzm-ctrl-hd">
+                    <span class="bzm-ctrl-lbl">出片模式</span>
+                    <div class="bzm-ctrl-tools">
+                        <span style="font-size:10px;color:var(--bm-ink3)">步数</span>
+                        <div class="bzm-sec-val">
+                            <input type="number" class="bzm-bare-num" style="width:26px" data-ref="stepsNum" min="1" max="32" step="1" title="自定义采样步数">
+                            <span class="bzm-unit-txt">步</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="bzm-seg" data-ref="quickSceneChips">
+                    <button type="button" class="bzm-seg-btn" data-scene="fast_preview" title="6步 + 两段渐进低分起手加速">⚡ 极速出片</button>
+                    <button type="button" class="bzm-seg-btn" data-scene="hd_refiner" title="6步 + 1步高清精修（12.5→25fps ~2.1x）">🎬 高清精修</button>
+                    <button type="button" class="bzm-seg-btn" data-scene="native_hq" title="16步无 LoRA 纯底模精绘">💎 原生精绘</button>
+                </div>
             </div>
         </div>
     `;
@@ -975,6 +1320,17 @@ function buildStudioUI(node) {
         <div class="bzm-hint" style="margin-top:6px;display:flex;justify-content:space-between" data-ref="hwFoot">
             <span data-ref="ioBadge">等待探测</span>
             <span data-ref="hwDetail" style="font-family:Consolas,monospace">--</span>
+        </div>
+        <div class="bzm-hw-strat">
+            <div class="bzm-hw-strat-hd">
+                <span class="bzm-ctrl-lbl">N卡显存策略</span>
+                <span style="font-size:10px;color:var(--bm-ink3)">实时联动上方预算</span>
+            </div>
+            <div class="bzm-seg" data-ref="strategySeg">
+                <button type="button" class="bzm-seg-btn" data-st="conservative">保守防爆</button>
+                <button type="button" class="bzm-seg-btn" data-st="balanced">智能满载(推荐)</button>
+                <button type="button" class="bzm-seg-btn" data-st="aggressive">极限压榨</button>
+            </div>
         </div>
     `;
 
@@ -1019,25 +1375,44 @@ function buildStudioUI(node) {
             <span data-ref="layerCounter" style="font-family:Consolas,monospace">L0 / 40</span>
         </div>
         <div class="bzm-layers" data-ref="layersBar"></div>
-        <div class="bzm-mon-body no-film" data-ref="monBody">
+        <div class="bzm-mon-body" data-ref="monBody">
             <div class="bzm-chart-box">
-                <div class="bzm-chart-hd">
-                    <span style="font-weight:700;color:var(--bm-ink2)">SHIFTED EULER 调度曲线</span>
-                    <span>
-                        <span style="color:#10B981;font-weight:700" data-ref="vShiftLbl">● 视频 s=7.0</span>
-                        &nbsp;
-                        <span style="color:#FB923C;font-weight:700" data-ref="aShiftLbl">● 音频 s=3.0</span>
+                <div class="bzm-radar-hd">
+                    <span class="bzm-radar-title">
+                        <span>专家雷达</span>
+                        <span class="bzm-radar-badge" data-ref="radarBadge">待采集</span>
                     </span>
+                    <div class="bzm-radar-filters" data-ref="radarFilters">
+                        <button type="button" class="bzm-rf-btn active" data-rfilter="all">全部</button>
+                        <button type="button" class="bzm-rf-btn" data-rfilter="active">激活</button>
+                        <button type="button" class="bzm-rf-btn" data-rfilter="zero">零活</button>
+                        <button type="button" class="bzm-rf-btn" data-rfilter="vram">显存</button>
+                        <button type="button" class="bzm-rf-btn" data-rfilter="ram">内存</button>
+                        <button type="button" class="bzm-rf-clear" data-ref="radarClearBtn" title="清空当前模型的专家热度统计（不影响模型文件）">↺</button>
+                    </div>
                 </div>
-                <svg class="bzm-chart-svg" viewBox="0 0 280 68" preserveAspectRatio="none" data-ref="curveSvg"></svg>
-                <div class="bzm-chart-ft">
-                    <span data-ref="fitFoot">调度预算: 等待探测</span>
-                    <span data-ref="vramFoot">显存 --</span>
+                <div class="bzm-radar-wrap">
+                    <canvas class="bzm-radar-canvas" data-ref="radarCanvas"></canvas>
+                </div>
+                <div class="bzm-radar-legend">
+                    <span class="bzm-radar-leg-it"><i class="bzm-radar-dot" style="background:#6366F1"></i>显存常驻</span>
+                    <span class="bzm-radar-leg-it"><i class="bzm-radar-dot" style="background:#10B981"></i>内存缓存</span>
+                    <span class="bzm-radar-leg-it"><i class="bzm-radar-dot" style="background:#F59E0B"></i>硬盘直读</span>
+                    <span class="bzm-radar-leg-it"><i class="bzm-radar-dot" style="background:#F43F5E"></i>零激活</span>
+                </div>
+                <div class="bzm-radar-ft" data-ref="radarFoot">
+                    <span data-ref="radarStatL">激活 -- · 零活 --</span>
+                    <span data-ref="radarStatR">显存 -- · 内存 --</span>
                 </div>
             </div>
-            <div class="bzm-film-box" data-ref="filmBox" style="display:none">
-                <img data-ref="filmImg" alt="Live Preview"/>
-                <span class="bzm-film-tag" data-ref="filmTag">Preview</span>
+            <div class="bzm-film-box" data-ref="filmBox">
+                <div class="bzm-film-empty" data-ref="filmEmpty">
+                    <span class="bzm-film-empty-ico">▶</span>
+                    <span class="bzm-film-empty-txt" data-ref="filmEmptyTxt">实时画面预览</span>
+                    <span class="bzm-film-empty-sub">采样出帧后自动刷新</span>
+                </div>
+                <img data-ref="filmImg" alt="Live Preview" style="display:none"/>
+                <span class="bzm-film-tag" data-ref="filmTag" style="display:none">Preview</span>
             </div>
         </div>
     `;
@@ -1049,23 +1424,8 @@ function buildStudioUI(node) {
     advCard.style.display = "none";
     advCard.innerHTML = `
         <div class="bzm-card-hd">
-            <div class="bzm-card-title">场景预设与精修控制</div>
+            <div class="bzm-card-title">精修与微调控制</div>
             <span class="bzm-pill bzm-pill-indigo" data-ref="sceneTag">智能托管</span>
-        </div>
-
-        <div class="bzm-scene-grid" data-ref="sceneCards">
-            <button type="button" class="bzm-scene-card" data-scene="fast_preview">
-                <span class="bzm-scene-title">⚡ 极速出片</span>
-                <span class="bzm-scene-desc">6步 + 两段渐进加速 · 最快看构图与动态</span>
-            </button>
-            <button type="button" class="bzm-scene-card" data-scene="hd_refiner">
-                <span class="bzm-scene-title">🎬 高清成片 (推荐)</span>
-                <span class="bzm-scene-desc">6步 + 1步精修放大 · 12.5→25fps 约2.1x高清</span>
-            </button>
-            <button type="button" class="bzm-scene-card" data-scene="native_hq">
-                <span class="bzm-scene-title">💎 原生精绘</span>
-                <span class="bzm-scene-desc">16步无 LoRA · 关闭渐进加速 · 纯底模原味</span>
-            </button>
         </div>
 
         <div class="bzm-refiner-box" data-ref="refinerBox">
@@ -1101,10 +1461,6 @@ function buildStudioUI(node) {
             <div class="bzm-field" style="justify-content:flex-end;padding-bottom:4px">
                 <label class="bzm-chk"><input type="checkbox" data-ref="resumeChk"><span>🛡️ 保存断点恢复存档</span></label>
             </div>
-        </div>
-
-        <div class="bzm-managed-bar">
-            <span class="bzm-managed-text" data-ref="hwManagedBar">🛡️ 千卡引擎托管中：自动注意力 · Direct I/O · 异步预取 · Triton</span>
         </div>
 
         <button type="button" class="bzm-exp-toggle" data-ref="expToggleBtn">
@@ -1151,11 +1507,8 @@ function buildStudioUI(node) {
                     <div class="bzm-field"><label>LoRA 跳过层 (skip_layers)</label><input type="text" class="bzm-text" data-ref="skipLayersInput" placeholder="auto"></div>
                     <div class="bzm-field"><label>Video Shift</label><input type="number" class="bzm-num" style="width:100%" data-ref="vShiftNum" step="0.5" min="0.5" max="15"></div>
                     <div class="bzm-field"><label>Audio Shift</label><input type="number" class="bzm-num" style="width:100%" data-ref="aShiftNum" step="0.5" min="0.5" max="15"></div>
-                    <div class="bzm-field"><label>Top-K 专家数 / Batch (固定1)</label>
-                        <div style="display:flex;gap:4px">
-                            <input type="number" class="bzm-num" style="flex:1" data-ref="topkNum" min="1" max="8" title="top_k (1~8)">
-                            <input type="number" class="bzm-num" style="flex:1;opacity:0.65" data-ref="batchNum" min="1" max="1" value="1" disabled title="单视频输出节点固定为 1">
-                        </div>
+                    <div class="bzm-field"><label>Top-K 专家数 (1~8)</label>
+                        <input type="number" class="bzm-num" style="width:100%" data-ref="topkNum" min="1" max="8" title="top_k (1~8)">
                     </div>
                     <div class="bzm-field"><label>Spark 保留比例 (%)</label><input type="number" class="bzm-num" style="width:100%" data-ref="sparkKeepNum" step="5" min="5" max="95" title="注意力选 Spark 时生效，默认 30%"></div>
                 </div>
@@ -1301,21 +1654,29 @@ function buildStudioUI(node) {
             b.classList.toggle("active", b.dataset.mode === cfg.mode);
         });
         if (cfg.mode === "i2v") {
-            refs.modeHint.textContent = "图生音视频：请将图片连接到节点左侧「首帧图像 (可选)」端口。";
+            refs.modeHint.textContent = "需接左侧「首帧图像」";
+            refs.promptInput.placeholder = "描述首帧之后的动作、镜头运动与声音…";
         } else if (cfg.mode === "a2v") {
-            refs.modeHint.textContent = "声音引导视频：请将音频连接到节点左侧「引导音频 (可选)」端口。";
+            refs.modeHint.textContent = "需接左侧「引导音频」";
+            refs.promptInput.placeholder = "描述配合引导音频的画面、人物动作与场景…";
         } else {
-            refs.modeHint.textContent = "文生音视频：填提示词直接生成；接入「参考图像」自动启用 R2V。";
+            refs.modeHint.textContent = "纯提示词直出 · 接参考图自动 R2V";
+            refs.promptInput.placeholder = "输入画面与声音描述（支持中英文）…";
         }
 
         refs.promptInput.value = cfg.prompt || "";
         refs.widthNum.value = cfg.width;
         refs.heightNum.value = cfg.height;
         refs.seedNum.value = cfg.seed;
+        const isRandSeed = Number(cfg.seed) < 0;
+        if (refs.seedRandBtn) refs.seedRandBtn.classList.toggle("active", isRandSeed);
+        if (refs.seedTag) refs.seedTag.textContent = isRandSeed ? "随机" : "固定";
 
         const activeAspect = resolveCanvasAspect(cfg);
         refs.aspectLbl.textContent = activeAspect;
-        refs.resLbl.textContent = `${cfg.width} × ${cfg.height}`;
+        const aspectInfo = CANVAS_PRESETS[activeAspect] || CANVAS_PRESETS["16:9"];
+        const matchedRes = aspectInfo.sizes.find((sz) => sz.w === Number(cfg.width) && sz.h === Number(cfg.height));
+        refs.resLbl.textContent = matchedRes ? (matchedRes.tag || "预设") : "自定义";
 
         // 时长滑块 + 预设（整数秒）
         const secInt = Math.max(0, Math.min(30, Math.round(Number(cfg.seconds) || 0)));
@@ -1325,17 +1686,17 @@ function buildStudioUI(node) {
             b.classList.toggle("active", Number(b.dataset.sec) === secInt);
         });
 
-        // 帧率预设 + 手动
+        // 帧率预设 + 手动（单帧模式柔和变淡提示）
+        const isSingleFrame = secInt <= 0;
+        if (refs.fpsCell) refs.fpsCell.classList.toggle("is-muted", isSingleFrame);
+        if (refs.fpsUnit) refs.fpsUnit.textContent = isSingleFrame ? "单帧" : "fps";
         refs.fpsNum.value = cfg.fps;
         refs.fpsPresets.querySelectorAll("button").forEach((b) => {
-            b.classList.toggle("active", Math.abs(Number(b.dataset.fps) - Number(cfg.fps)) < 0.01);
+            b.classList.toggle("active", !isSingleFrame && Math.abs(Number(b.dataset.fps) - Number(cfg.fps)) < 0.01);
         });
 
-        // 速度档 + 步数
+        // 采样步数
         refs.stepsNum.value = cfg.steps;
-        refs.speedPresets.querySelectorAll("button").forEach((b) => {
-            b.classList.toggle("active", b.dataset.sp === cfg.speed_preset);
-        });
 
         // N卡策略
         refs.strategySeg.querySelectorAll("button").forEach((b) => {
@@ -1357,7 +1718,6 @@ function buildStudioUI(node) {
         refs.vShiftNum.value = cfg.video_shift;
         refs.aShiftNum.value = cfg.audio_shift;
         refs.topkNum.value = cfg.top_k;
-        refs.batchNum.value = cfg.batch_size;
         refs.sparkKeepNum.value = cfg.spark_keep_percent ?? 30;
         refs.growSel.value = cfg.grow || "Off";
         refs.refinerNoiseNum.value = cfg.refiner_noise ?? 220;
@@ -1380,39 +1740,138 @@ function buildStudioUI(node) {
         } else if (!refOn && Number(cfg.steps) >= 14 && (cfg.lora === "none" || !cfg.lora)) {
             activeScene = "native_hq";
         }
-        refs.sceneCards.querySelectorAll("button").forEach((b) => {
-            b.classList.toggle("active", b.dataset.scene === activeScene);
-        });
         refs.quickSceneChips.querySelectorAll("button").forEach((b) => {
             b.classList.toggle("active", b.dataset.scene === activeScene);
         });
         refs.sceneTag.textContent = activeScene === "hd_refiner"
-            ? "高清成片"
+            ? "高清精修"
             : activeScene === "fast_preview"
                 ? "极速出片"
                 : activeScene === "native_hq"
                     ? "原生精绘"
                     : "自定义精调";
+    }
 
-        // 千卡引擎托管摘要条
-        const attnTxt = cfg.attention_backend === "Auto"
-            ? (node._bzLastAttn || "自动注意力")
-            : cfg.attention_backend;
-        const ioFlags = [];
-        if (cfg.direct_io) ioFlags.push("Direct I/O");
-        if (cfg.prefetch) ioFlags.push("异步预取");
-        if (cfg.fast_grouped_mm) ioFlags.push("Triton");
-        const ioTxt = ioFlags.length ? ioFlags.join(" · ") : "兼容模式";
-        refs.hwManagedBar.textContent = cfg.manual_hw
-            ? `⚙️ 已启用手动覆写 · ${attnTxt} · 显存${Number(cfg.vram_cache_gb || 0).toFixed(1)}G / 内存${Number(cfg.ram_cache_gb || 0).toFixed(1)}G · ${ioTxt}`
-            : `🛡️ 千卡引擎托管中 · ${attnTxt} · ${ioTxt} · 动态显存 ${Number(cfg.vram_cache_gb || 0).toFixed(1)}G`;
+    // ── 专家雷达状态、绘制、筛选与悬停坐标 ─────────────────────────
+    let radarData = null;
+    let radarFilter = "all";
+    let radarHover = null;
+    let radarFetchBusy = false;
+    let radarLastFetchAt = 0;
 
-        // 规格摘要 + 曲线
-        const secTxt = secInt <= 0 ? "单帧" : `${secInt}s`;
-        refs.specSummary.textContent = `${cfg.width}×${cfg.height} · ${secTxt} · ${cfg.fps}fps`;
-        refs.vShiftLbl.textContent = `● 视频 s=${Number(cfg.video_shift).toFixed(1)}`;
-        refs.aShiftLbl.textContent = `● 音频 s=${Number(cfg.audio_shift).toFixed(1)}`;
-        renderScheduleSvg(refs.curveSvg, cfg.steps, node._bzCurStep || 0, cfg.video_shift, cfg.audio_shift);
+    function updateRadarFooter() {
+        if (!refs.radarFoot || !refs.radarStatL || !refs.radarStatR) return;
+        if (radarHover && radarData?.has_data) {
+            const computed = computeLayerRadarStats(radarData);
+            const st = computed?.stats?.[radarHover.li];
+            if (st) {
+                const pct = ((st.active * 100) / Math.max(1, st.total)).toFixed(1);
+                refs.radarFoot.classList.add("hovering");
+                refs.radarStatL.textContent = `L${st.layerNo} · 激活 ${st.active.toLocaleString()}(${pct}%) · 零活 ${st.zero}`;
+                refs.radarStatR.textContent = `显 ${st.vramTot} · 内 ${st.ramTot} · 盘 ${st.diskTot}`;
+                return;
+            }
+        }
+        refs.radarFoot.classList.remove("hovering");
+        if (!radarData?.has_data || !radarData.summary) {
+            refs.radarStatL.textContent = "激活 -- · 零活 --";
+            refs.radarStatR.textContent = "显存 -- · 内存 --";
+            return;
+        }
+        const s = radarData.summary;
+        refs.radarStatL.textContent = `激活 ${Number(s.active || 0).toLocaleString()}(${Number(s.active_pct || 0).toFixed(0)}%) · 零活 ${Number(s.zero || 0).toLocaleString()}`;
+        refs.radarStatR.textContent = `显存 ${Number(s.vram || 0).toLocaleString()} · 内存 ${Number(s.ram || 0).toLocaleString()}`;
+    }
+
+    function redrawExpertRadar() {
+        const isDark = root.dataset.theme === "dark";
+        if (refs.radarBadge) {
+            if (radarData?.live) {
+                refs.radarBadge.className = "bzm-radar-badge live";
+                refs.radarBadge.textContent = `实时采集 · 第${(radarData.runs || 0) + 1}次`;
+            } else if (radarData?.has_data && (radarData.runs || 0) > 0) {
+                refs.radarBadge.className = "bzm-radar-badge";
+                refs.radarBadge.textContent = `累计 ${radarData.runs} 次`;
+            } else {
+                refs.radarBadge.className = "bzm-radar-badge";
+                refs.radarBadge.textContent = "待采集";
+            }
+        }
+        renderExpertRadarCanvas(refs.radarCanvas, radarData, radarFilter, isDark, radarHover);
+        updateRadarFooter();
+    }
+
+    async function fetchExpertRadar(force = false) {
+        const now = Date.now();
+        if (!force && (radarFetchBusy || now - radarLastFetchAt < 1200)) return;
+        if (!root.isConnected) return;
+        radarFetchBusy = true;
+        radarLastFetchAt = now;
+        try {
+            const params = new URLSearchParams({
+                extra_dir: cleanDirInput(cfg.extra_dir || ""),
+                model: String(cfg.model || ""),
+            });
+            const res = await api.fetchApi(`/bz_magi2/expert_radar?${params.toString()}`, { cache: "no-store" });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data?.ok) {
+                radarData = data;
+                redrawExpertRadar();
+            }
+        } catch (_) {
+            // 静默容错
+        } finally {
+            radarFetchBusy = false;
+        }
+    }
+
+    refs.radarFilters?.querySelectorAll(".bzm-rf-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            radarFilter = btn.dataset.rfilter || "all";
+            refs.radarFilters.querySelectorAll(".bzm-rf-btn").forEach((b) => {
+                b.classList.toggle("active", b === btn);
+            });
+            redrawExpertRadar();
+        });
+    });
+
+    if (refs.radarClearBtn) {
+        refs.radarClearBtn.addEventListener("click", async () => {
+            try {
+                await api.fetchApi("/bz_magi2/expert_radar_clear", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        extra_dir: cleanDirInput(cfg.extra_dir || ""),
+                        model: String(cfg.model || ""),
+                    }),
+                });
+                radarHover = null;
+                await fetchExpertRadar(true);
+            } catch (_) {}
+        });
+    }
+
+    if (refs.radarCanvas) {
+        refs.radarCanvas.addEventListener("mousemove", (ev) => {
+            if (!radarData?.has_data || !radarData.layers?.length) return;
+            const rect = refs.radarCanvas.getBoundingClientRect();
+            const padX = 6;
+            const plotW = Math.max(10, rect.width - padX * 2);
+            const rx = Math.max(0, Math.min(0.9999, (ev.clientX - rect.left - padX) / plotW));
+            const li = Math.floor(rx * radarData.layers.length);
+            if (!radarHover || radarHover.li !== li) {
+                radarHover = { li };
+                redrawExpertRadar();
+            }
+        });
+        refs.radarCanvas.addEventListener("mouseleave", () => {
+            if (radarHover) {
+                radarHover = null;
+                redrawExpertRadar();
+            }
+        });
     }
 
     // ── 白瓷 / 星夜暗室 双主题一键切换 ──────────────────────────
@@ -1421,6 +1880,7 @@ function buildStudioUI(node) {
         root.dataset.theme = dark ? "dark" : "light";
         refs.themeBtn.textContent = dark ? "☀ 白瓷" : "☾ 暗室";
         refs.themeBtn.setAttribute("aria-pressed", String(dark));
+        redrawExpertRadar();
     }
     refs.themeBtn.onclick = () => {
         const next = root.dataset.theme === "dark" ? "light" : "dark";
@@ -1459,7 +1919,9 @@ function buildStudioUI(node) {
         if (isFinite(h) && h >= 64 && h <= 2048) cfg.height = Math.round(h / 16) * 16;
         cfg.aspect = resolveCanvasAspect({ width: cfg.width, height: cfg.height });
         refs.aspectLbl.textContent = cfg.aspect;
-        refs.resLbl.textContent = `${cfg.width} × ${cfg.height}`;
+        const aspectInfo = CANVAS_PRESETS[cfg.aspect] || CANVAS_PRESETS["16:9"];
+        const matchedRes = aspectInfo.sizes.find((sz) => sz.w === Number(cfg.width) && sz.h === Number(cfg.height));
+        refs.resLbl.textContent = matchedRes ? (matchedRes.tag || "预设") : "自定义";
         saveState(node);
     };
     refs.widthNum.oninput = onDimInput;
@@ -1471,6 +1933,9 @@ function buildStudioUI(node) {
         const v = parseInt(refs.seedNum.value, 10);
         if (!isNaN(v)) {
             cfg.seed = v;
+            const isRand = v < 0;
+            if (refs.seedRandBtn) refs.seedRandBtn.classList.toggle("active", isRand);
+            if (refs.seedTag) refs.seedTag.textContent = isRand ? "随机" : "固定";
             saveState(node);
         }
     };
@@ -1478,8 +1943,23 @@ function buildStudioUI(node) {
     refs.seedNum.onchange = () => {
         cfg.seed = parseInt(refs.seedNum.value, 10);
         if (isNaN(cfg.seed)) cfg.seed = -1;
+        syncUIFromCfg();
         saveState(node);
     };
+    if (refs.seedRandBtn) {
+        refs.seedRandBtn.onclick = () => {
+            cfg.seed = -1;
+            syncUIFromCfg();
+            saveState(node);
+        };
+    }
+    if (refs.seedRollBtn) {
+        refs.seedRollBtn.onclick = () => {
+            cfg.seed = Math.floor(Math.random() * 2147483647) + 1;
+            syncUIFromCfg();
+            saveState(node);
+        };
+    }
 
     const onSecChange = (val, syncInput = true) => {
         const raw = Number(val);
@@ -1493,8 +1973,9 @@ function buildStudioUI(node) {
             refs.secPresets.querySelectorAll("button").forEach((b) => {
                 b.classList.toggle("active", Number(b.dataset.sec) === v);
             });
-            const secTxt = v <= 0 ? "单帧" : `${v}s`;
-            refs.specSummary.textContent = `${cfg.width}×${cfg.height} · ${secTxt} · ${cfg.fps}fps`;
+            const isSF = v <= 0;
+            if (refs.fpsCell) refs.fpsCell.classList.toggle("is-muted", isSF);
+            if (refs.fpsUnit) refs.fpsUnit.textContent = isSF ? "单帧" : "fps";
         }
         saveState(node);
         scheduleProbe();
@@ -1518,8 +1999,6 @@ function buildStudioUI(node) {
             refs.fpsPresets.querySelectorAll("button").forEach((b) => {
                 b.classList.toggle("active", Math.abs(Number(b.dataset.fps) - v) < 0.01);
             });
-            const secTxt = Number(cfg.seconds) <= 0 ? "单帧" : `${Math.round(Number(cfg.seconds))}s`;
-            refs.specSummary.textContent = `${cfg.width}×${cfg.height} · ${secTxt} · ${cfg.fps}fps`;
         }
         saveState(node);
         scheduleProbe();
@@ -1528,31 +2007,6 @@ function buildStudioUI(node) {
     refs.fpsNum.onchange = () => onFpsChange(refs.fpsNum.value, true);
     refs.fpsPresets.querySelectorAll("button").forEach((b) => {
         b.onclick = () => onFpsChange(b.dataset.fps, true);
-    });
-
-    refs.speedPresets.querySelectorAll("button").forEach((b) => {
-        b.onclick = () => {
-            const sp = b.dataset.sp;
-            cfg.speed_preset = sp;
-            if (sp === "fast6") {
-                cfg.steps = 6;
-                cfg.speed_mode = "Exact";
-                if (cfg.lora === "none" && node._bzDefaultLora && node._bzDefaultLora !== "none") {
-                    cfg.lora = node._bzDefaultLora;
-                    refs.loraSel.value = cfg.lora;
-                }
-            } else if (sp === "mid10") {
-                cfg.steps = 10;
-                cfg.speed_mode = "Exact";
-            } else {
-                cfg.steps = 16;
-                cfg.speed_mode = "Balanced (1.5x)";
-                cfg.lora = "none";
-                refs.loraSel.value = "none";
-            }
-            syncUIFromCfg();
-            saveState(node);
-        };
     });
 
     refs.stepsNum.oninput = () => {
@@ -1668,9 +2122,6 @@ function buildStudioUI(node) {
         scheduleProbe();
         syncNodeSize(node);
     }
-    refs.sceneCards.querySelectorAll("button").forEach((b) => {
-        b.onclick = () => applyScenePreset(b.dataset.scene);
-    });
     refs.quickSceneChips.querySelectorAll("button").forEach((b) => {
         b.onclick = () => applyScenePreset(b.dataset.scene);
     });
@@ -1742,7 +2193,6 @@ function buildStudioUI(node) {
     bindNum(refs.vShiftNum, "video_shift", parseFloat);
     bindNum(refs.aShiftNum, "audio_shift", parseFloat);
     bindNum(refs.topkNum, "top_k", (x) => parseInt(x, 10));
-    bindNum(refs.batchNum, "batch_size", (x) => parseInt(x, 10));
     bindNum(refs.sparkKeepNum, "spark_keep_percent", parseFloat);
     bindNum(refs.refinerNoiseNum, "refiner_noise", (x) => parseInt(x, 10));
 
@@ -1841,7 +2291,7 @@ function buildStudioUI(node) {
 
         const effAttn = cfg.attention_backend === "Auto" ? (plan.attention_backend || "Default") : cfg.attention_backend;
         node._bzLastAttn = effAttn;
-        const attnScore = effAttn === "SageAttention" ? 0.9 : effAttn === "Sol Sparse" ? 0.85 : effAttn === "Flash H8" ? 0.8 : 0.5;
+        const attnScore = effAttn === "Mamad Attention" ? 1.0 : effAttn === "SageAttention" ? 0.9 : effAttn === "Sol Sparse" ? 0.85 : effAttn === "Flash H8" ? 0.8 : 0.5;
         mAttn.update(attnScore, effAttn);
 
         const diskFree = Number(hw.disk?.free_gb || 0);
@@ -1850,10 +2300,6 @@ function buildStudioUI(node) {
 
         refs.ioBadge.textContent = `缓存预算: 显${effVram.toFixed(1)}G · 内${effRam.toFixed(1)}G`;
         refs.hwDetail.textContent = `专家${plan.experts_per_batch} · 分块${plan.token_chunk}`;
-        refs.fitFoot.textContent = `预算: 显存${effVram.toFixed(1)}G · 内存${effRam.toFixed(1)}G · ${plan.experts_per_batch}专家`;
-        if (!node._bzSamplingActive) {
-            refs.vramFoot.textContent = `空闲 ${vramFree.toFixed(1)}/${vramCap.toFixed(0)}G`;
-        }
 
         const now = new Date();
         const hh = String(now.getHours()).padStart(2, "0");
@@ -1904,7 +2350,6 @@ function buildStudioUI(node) {
 
     async function runProbe(forcePreferExt = false) {
         try {
-            refs.statusText.textContent = "探测硬件中…";
             const cleanedDir = cleanDirInput(cfg.extra_dir || "");
             if (cleanedDir !== (cfg.extra_dir || "")) {
                 cfg.extra_dir = cleanedDir;
@@ -1993,26 +2438,23 @@ function buildStudioUI(node) {
             const hasModel = Array.isArray(models.models) && models.models.length > 0;
             if (!hw.plugin_ready) {
                 refs.modelHealth.className = "bzm-pill bzm-pill-amber";
-                refs.modelHealth.textContent = "缺官方插件";
-                refs.statusPill.className = "bzm-pill bzm-pill-amber";
-                refs.statusText.textContent = "未找到 MAGI-2 插件";
+                refs.modelHealth.textContent = "缺内置引擎";
             } else if (!hasModel) {
                 refs.modelHealth.className = "bzm-pill bzm-pill-amber";
                 refs.modelHealth.textContent = "待指定主模型";
-                refs.statusPill.className = "bzm-pill bzm-pill-amber";
-                refs.statusText.textContent = "请指定外部模型目录";
             } else {
                 refs.modelHealth.className = "bzm-pill bzm-pill-lime";
                 refs.modelHealth.textContent = `全部就绪 (${models.models.length})`;
-                refs.statusPill.className = "bzm-pill bzm-pill-lime";
-                refs.statusText.textContent = cfg.manual_hw ? "手动覆写就绪" : "千卡自适应就绪";
             }
 
             syncUIFromCfg();
             saveState(node);
+            fetchExpertRadar(true);
         } catch (err) {
-            refs.statusPill.className = "bzm-pill bzm-pill-amber";
-            refs.statusText.textContent = "探测异常，可点刷新";
+            if (!node._bzSamplingActive) {
+                refs.monPhase.className = "bzm-pill bzm-pill-amber";
+                refs.monPhase.textContent = "探测异常";
+            }
         }
     }
 
@@ -2043,40 +2485,37 @@ function buildStudioUI(node) {
             refs.monPhase.className = "bzm-pill bzm-pill-indigo";
             refs.monPhase.textContent = `启动 0/${d.steps || cfg.steps} 步`;
             refs.monMeta.textContent = `${d.speed_mode || cfg.speed_mode} · 准备去噪…`;
-            refs.statusPill.className = "bzm-pill bzm-pill-indigo";
-            refs.statusText.textContent = "音视频采样中…";
+            if (!node._bzFilmUrl && refs.filmEmptyTxt) {
+                refs.filmEmptyTxt.textContent = "正在去噪 · 等待首帧预览…";
+            }
             updateLayers(0, true);
-            renderScheduleSvg(refs.curveSvg, d.steps || cfg.steps, 0, d.video_shift ?? cfg.video_shift, d.audio_shift ?? cfg.audio_shift);
-        }
-
-        if (d.fit) {
-            const f = d.fit;
-            refs.fitFoot.textContent = `${f.auto ? "自动" : "调度"}: 显存${Number(f.vram_cache_gb || 0).toFixed(1)}G · 内存${Number(f.ram_cache_gb || 0).toFixed(1)}G · ${f.experts_per_batch || 0}专家`;
+            fetchExpertRadar(true);
         }
 
         if (d.phase === "running") {
+            const prevStep = node._bzCurStep || 0;
             node._bzCurStep = Number(d.step || 0);
             refs.monPhase.className = "bzm-pill bzm-pill-indigo";
             refs.monPhase.textContent = `第 ${d.step}/${d.steps} 步 · L${d.layer}/40`;
             refs.monMeta.textContent = `已耗时 ${fmtSec(d.elapsed_s)} · 预计剩余 ${fmtSec(d.eta_s)}`;
             updateLayers(d.layer, true);
-            renderScheduleSvg(refs.curveSvg, d.steps || cfg.steps, d.step || 0, cfg.video_shift, cfg.audio_shift);
+            if (node._bzCurStep !== prevStep || Number(d.layer || 0) % 10 === 0) {
+                fetchExpertRadar(false);
+            }
             if (d.vram_cur_gb != null) {
                 const curV = Number(d.vram_cur_gb);
                 const capV = Math.max(1, Number(node._bzLastHw?.vram_total_gb || 24));
                 mVram.update(curV / capV, `${curV.toFixed(1)}/${capV.toFixed(0)}G`);
-                refs.vramFoot.textContent = `显存 ${curV.toFixed(1)} / 峰值 ${Number(d.vram_peak_gb || curV).toFixed(1)} GiB`;
             }
         }
 
         if (d.film) {
-            const firstTime = !node._bzFilmUrl;
             node._bzFilmUrl = d.film;
+            if (refs.filmEmpty) refs.filmEmpty.style.display = "none";
+            refs.filmImg.style.display = "block";
             refs.filmImg.src = d.film;
+            refs.filmTag.style.display = "";
             refs.filmTag.textContent = `第 ${d.film_step || node._bzCurStep || 1} 步实时预览${d.film_sharp ? " · 清晰" : ""}`;
-            refs.filmBox.style.display = "flex";
-            refs.monBody.classList.remove("no-film");
-            if (firstTime) syncNodeSize(node);
         }
 
         if (d.phase === "done") {
@@ -2085,10 +2524,9 @@ function buildStudioUI(node) {
             refs.monPhase.className = "bzm-pill bzm-pill-lime";
             refs.monPhase.textContent = `采样完成 · ${fmtSec(d.elapsed_s)}`;
             refs.monMeta.textContent = `已完成 ${d.steps || cfg.steps} 步去噪，正在音画解码…`;
-            refs.statusPill.className = "bzm-pill bzm-pill-lime";
-            refs.statusText.textContent = "生成完成";
             updateLayers(40, false);
-            renderScheduleSvg(refs.curveSvg, d.steps || cfg.steps, d.steps || cfg.steps, cfg.video_shift, cfg.audio_shift);
+            fetchExpertRadar(true);
+            setTimeout(() => fetchExpertRadar(true), 800);
         }
     };
 
@@ -2096,8 +2534,6 @@ function buildStudioUI(node) {
         node._bzSamplingActive = false;
         refs.monPhase.className = "bzm-pill bzm-pill-amber";
         refs.monPhase.textContent = "已中断";
-        refs.statusPill.className = "bzm-pill bzm-pill-lime";
-        refs.statusText.textContent = "千卡自适应就绪";
     };
 
     const onRackChange = () => refreshRackBar();
@@ -2131,7 +2567,7 @@ function buildStudioUI(node) {
     host.className = "bzm-host";
     host.appendChild(root);
 
-    return { host, root, syncUIFromCfg, runProbe, refreshRackBar, applyTheme };
+    return { host, root, syncUIFromCfg, runProbe, refreshRackBar, applyTheme, redrawExpertRadar };
 }
 
 function setupStudioNode(node) {
@@ -2160,6 +2596,7 @@ function setupStudioNode(node) {
             node._bzResizeRaf = requestAnimationFrame(() => {
                 node._bzResizeRaf = 0;
                 syncNodeSize(node);
+                ui.redrawExpertRadar();
             });
         });
         node._bzRo.observe(ui.root);

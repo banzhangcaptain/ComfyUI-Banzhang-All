@@ -1911,8 +1911,11 @@ export function mountAudioLane(opts = {}) {
   ensurePlaceholder();
   ensureSub();
   /* 宿主切工程 / 改片名时 getName 会变；名字没变就是一次字符串比较，开销可忽略。
-     节点被删后 box.isConnected 为假，这里自然停转，不另设卸载接口。 */
-  setInterval(() => { if (box.isConnected) ensureSub(); }, 1500);
+     节点被删或切工作流标签页后 box.isConnected 为假，立刻自清定时器防止泄漏累积。 */
+  const _subPollTimer = setInterval(() => {
+    if (!box.isConnected) { clearInterval(_subPollTimer); return; }
+    ensureSub();
+  }, 1500);
 
   /* sync：时间轴重新布局 / 缩放后由 film.js 调一次，块按新像素重摆。 */
   /* 时间轴每次 layout 都会调 sync：尺子变化必须无条件重摆重画，不能等 film

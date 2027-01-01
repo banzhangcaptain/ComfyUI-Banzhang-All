@@ -305,6 +305,8 @@ _CACHE_MODES = [
 ]
 
 _MAGI2_SAMPLERS = [
+    "unipc2_bh2_logsnr",
+    "unipc2_bh2_shifted",
     "euler",
     "euler_ancestral",
     "heun",
@@ -357,7 +359,7 @@ class MAGI2W4A8Sampler:
                     "tooltip": "Clip length. 0 makes a single image (connect Decode images to Save Image). Clips above 15 s work but were tested less.",
                 }),
                 "fps": ([12.5, 25.0], {"default": 12.5}),
-                "steps": ("INT", {"default": 16, "min": 1, "max": 32}),
+                "steps": ("INT", {"default": 8, "min": 1, "max": 32, "tooltip": "Without a LoRA we suggest 16: fast movement keeps its shape better. 8 takes half the time. With the DMD2 LoRA use 8."}),
                 "top_k": ("INT", {"default": 8, "min": 1, "max": 8}),
                 "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFF}),
                 "cache_mode": (_CACHE_MODES, {
@@ -373,7 +375,7 @@ class MAGI2W4A8Sampler:
                 "first_frame": ("MAGI2_FIRST_FRAME",),
                 "sampler_name": (_MAGI2_SAMPLERS, {
                     "default": "euler",
-                    "tooltip": "Sampling algorithm via ComfyUI's native sampler registry (ignored when a SAMPLER wire is connected).",
+                    "tooltip": "UniPC2 BH2 LogSNR is made for 8 steps or more. With few steps, such as 4, it can cause ghosting: use UniPC2 BH2 shifted or euler there. A SAMPLER wire overrides this choice.",
                 }),
                 "scheduler": (_MAGI2_SCHEDULERS, {
                     "default": "magi2_shifted",
@@ -393,9 +395,9 @@ class MAGI2W4A8Sampler:
                 "sigmas": ("SIGMAS", {
                     "tooltip": "Optional native ComfyUI SIGMAS wire (e.g. BasicScheduler, BetaSamplingScheduler, SplitSigmas). Overrides steps & scheduler.",
                 }),
-                "attention_backend": (["Default", "Flash H8", "SageAttention", "Sol Sparse", "Spark", "Similar"], {
-                    "default": "Default",
-                    "tooltip": "Default keeps native attention. Flash H8 reduces temporary VRAM. SageAttention 2 and the experimental Comfy Kitchen modes Sol Sparse and Spark approximate attention and may alter motion or audio. Spark helps on long or large videos. Similar (experimental) sorts tokens that are alike together, for long or large videos; the first half of the steps stays exact.",
+                "attention_backend": (["Mamad Attention", "Default", "Flash H8", "SageAttention", "Sol Sparse", "Spark", "Similar"], {
+                    "default": "Mamad Attention",
+                    "tooltip": "Mamad Attention (default) runs native precompiled CUDA INT8 attention with exact sinks (RTX 30/40/50 & A100, Linux & Windows, ~2.6-2.9x faster, zero extra installs; auto-falls back to Flash H8 on other GPUs). Default keeps native BF16 attention. Flash H8 reduces temporary VRAM. SageAttention 2, Sol Sparse, Spark, and Similar approximate attention for long or large videos.",
                 }),
                 "ref_latents": ("MAGI2_REF_LATENTS", {
                     "tooltip": "Optional encoded R2V references from MAGI-2 · Encode References (R2V).",
@@ -446,7 +448,7 @@ class MAGI2W4A8Sampler:
         sampler=None,
         sigmas=None,
         ref_latents=None,
-        attention_backend="Default",
+        attention_backend="Mamad Attention",
         save_resume_checkpoint: bool = False,
         preview_step: int = 0,
         spark_keep_percent: float = 30.0,
@@ -934,6 +936,7 @@ _SPEED_TO_CACHE_MODE = {
     "Balanced (1.5x)": "Expert Reuse (1.5x, Live Attn)",
     "Fast (1.5x)": "Fast (1.5x)",
     "Turbo (1.9x)": "Turbo (1.9x)",
+    "mHC Cache (EntroPack, experimental)": "mHC Cache",
 }
 _SPEED_MODES = list(_SPEED_TO_CACHE_MODE.keys())
 
@@ -967,7 +970,7 @@ class MAGI2LoadModel:
         return {
             "required": {
                 "model": (choices_for("model"), {
-                    "tooltip": "Select qtip_2bit_sharded/ (recommended), qtip_15_mix_sharded/, w4a8_sharded/ or a single .safetensors file.",
+                    "tooltip": "Select qtip_2bit_sharded/ (recommended), entropack_perexpert_*_sharded/, qtip_15_mix_sharded/, w4a8_sharded/ or a single .safetensors file.",
                 }),
                 "ram_gb": ("FLOAT", {
                     "default": 0.0, "min": 0.0, "max": 512.0, "step": 1.0,
@@ -1020,6 +1023,10 @@ class MAGI2LoadModel:
                     "tooltip": "Only for the QTIP versions, when you make several videos in a row. The experts in RAM stay there, locked, after a video: "
                                "the next one starts sooner. That RAM is not free for other programs until you make a video with this off or restart ComfyUI.",
                 }),
+                "entropack_compute": (["BF16 (Exact)", "INT8 (Fast)", "INT8 (Compact E8)"], {
+                    "default": "BF16 (Exact)", "advanced": True,
+                    "tooltip": "Only for EntroPack. How the experts are computed. BF16 (Exact) = 16 bit. INT8 (Fast) = experimental, RTX 40 and 50: this part took 15 % less time at 40,000 tokens and 33 % less at 115,000 on an RTX 5090, with a difference of about 1.3 %. INT8 (Compact E8) is experimental. It preserves the INT8 rounding while using smaller temporary weights on eligible cached slabs. Cold or unsupported slabs use INT8 (Fast). Cards without INT8 support use BF16.",
+                }),
             },
         }
 
@@ -1060,6 +1067,7 @@ class MAGI2LoadModel:
         progressive_experts_dir: str = "Auto",
         progressive_bpw: str = "Auto",
         keep_in_ram: bool = False,
+        entropack_compute: str = "BF16 (Exact)",
     ):
         from .backend.advisor import automatic_ram_gb
         from .backend.pipeline import SwapConfig
@@ -1086,6 +1094,7 @@ class MAGI2LoadModel:
             vram_cache_gb=float(vram_cache_gb),
             direct_io=bool(direct_io),
             keep_in_ram=bool(keep_in_ram),
+            entropack_compute=str(entropack_compute or "BF16 (Exact)"),
         )
         return ({
             "model_path": model_path,
@@ -1209,12 +1218,12 @@ class MAGI2Sampler:
                 "positive": ("MAGI2_COND",),
                 "latent_image": ("MAGI2_LATENT",),
                 "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFF}),
-                "steps": ("INT", {"default": 16, "min": 1, "max": 32}),
-                "sampler_name": (_MAGI2_SAMPLERS, {"default": "euler"}),
+                "steps": ("INT", {"default": 8, "min": 1, "max": 32, "tooltip": "Without a LoRA we suggest 16: fast movement keeps its shape better. 8 takes half the time. With the DMD2 LoRA use 8."}),
+                "sampler_name": (_MAGI2_SAMPLERS, {"default": "unipc2_bh2_logsnr", "tooltip": "UniPC2 BH2 LogSNR is made for 8 steps or more. With few steps, such as 4, it can cause ghosting: use UniPC2 BH2 shifted or euler there. Keep magi2_shifted and disconnect SIGMAS."}),
                 "scheduler": (_MAGI2_SCHEDULERS, {"default": "magi2_shifted"}),
                 "speed_mode": (_SPEED_MODES, {
                     "default": "Exact",
-                    "tooltip": "Exact = full MoE; Balanced (1.5x) = Expert Reuse keeping Attention & Audio live; Fast/Turbo = residual step cache.",
+                    "tooltip": "Exact = full MoE; Balanced (1.5x) = Expert Reuse keeping Attention & Audio live; Fast/Turbo = residual step cache. These three are for the W4A8, Ternary and 2-bit models; EntroPack runs them as Exact. mHC Cache approximates middle layers on alternate steps. EntroPack only, Euler or UniPC2 BH2, one clip, Grow off, no LoRA. Quality may change.",
                 }),
             },
             "optional": {
@@ -1225,8 +1234,9 @@ class MAGI2Sampler:
                 "top_k": ("INT", {"default": 8, "min": 1, "max": 8, "advanced": True}),
                 "video_shift": ("FLOAT", {"default": 7.0, "min": 0.5, "max": 15.0, "step": 0.5, "advanced": True}),
                 "audio_shift": ("FLOAT", {"default": 3.0, "min": 0.5, "max": 15.0, "step": 0.5, "advanced": True}),
-                "attention_backend": (["Default", "Flash H8", "SageAttention", "Sol Sparse", "Spark", "Similar"], {
-                    "default": "Default", "advanced": True,
+                "attention_backend": (["Mamad Attention", "Default", "Flash H8", "SageAttention", "Sol Sparse", "Spark", "Similar"], {
+                    "default": "Mamad Attention", "advanced": True,
+                    "tooltip": "Mamad Attention (default) runs native precompiled CUDA INT8 attention with exact sinks (RTX 30/40/50 & A100, Linux & Windows, ~2.6-2.9x faster, zero extra installs; auto-falls back to Flash H8 on other GPUs).",
                 }),
                 "spark_keep_percent": ("FLOAT", {
                     "default": 30.0, "min": 5.0, "max": 95.0, "step": 5.0, "advanced": True,
@@ -1245,7 +1255,7 @@ class MAGI2Sampler:
                     "default": "Off",
                     "tooltip": "Experimental, for large or long videos. The video starts small, where the scene is decided, and grows to its full size: "
                                "much faster. 2 sizes = the first third of the steps at half size. 3 sizes = half, then 75 %, then full (best with 8 steps). "
-                               "Needs euler, magi2_shifted and Wan2.2_VAE.pth. For your own sizes use the Grow node.",
+                               "Needs euler or UniPC2 BH2, magi2_shifted and Wan2.2_VAE.pth. For your own sizes use the Grow node.",
                 }),
                 "show_simulations": ("BOOLEAN", {
                     "default": False, "advanced": True,
@@ -1263,7 +1273,7 @@ class MAGI2Sampler:
         positive: dict,
         latent_image: dict,
         seed: int = 42,
-        steps: int = 16,
+        steps: int = 8,
         sampler_name: str = "euler",
         scheduler: str = "magi2_shifted",
         speed_mode: str = "Exact",
@@ -1272,7 +1282,7 @@ class MAGI2Sampler:
         top_k: int = 8,
         video_shift: float = 7.0,
         audio_shift: float = 3.0,
-        attention_backend: str = "Default",
+        attention_backend: str = "Mamad Attention",
         spark_keep_percent: float = 30.0,
         preview_step: int = 0,
         save_resume_checkpoint: bool = False,
@@ -1334,6 +1344,9 @@ class MAGI2Sampler:
         except ImportError:
             pass
 
+        step_times: list[float] = []
+        step_began: list[float | None] = [None]
+
         def _on_progress(cur: int, total: int, preview=None) -> None:
             if pbar is not None:
                 if preview is not None:
@@ -1341,11 +1354,18 @@ class MAGI2Sampler:
                 else:
                     pbar.update_absolute(cur, total)
             if emit and total > 0:
-                elapsed = time.time() - t0
-                rate = cur / elapsed if elapsed > 0.1 else 0.0
-                eta = (total - cur) / rate if rate > 0 else None
+                from .backend.times import remaining
+
+                now = time.time()
+                elapsed = now - t0
                 step_num = min(int(steps), max(1, (cur - 1) // 40 + 1))
                 layer_num = ((max(1, cur) - 1) % 40) + 1
+                if cur <= 1 or step_began[0] is None:  # what comes before the first layer is not part of a step
+                    step_began[0] = now
+                while cur >= 40 * (len(step_times) + 1):
+                    step_times.append(now - step_began[0])
+                    step_began[0] = now
+                eta = remaining(step_times, now - step_began[0], (cur % 40) / 40, int(steps))
                 v_cur, v_peak = gpu_vram_gb()
                 notify(
                     unique_id,
@@ -1357,6 +1377,7 @@ class MAGI2Sampler:
                     layer=layer_num,
                     elapsed_s=round(elapsed, 1),
                     eta_s=round(eta, 1) if eta is not None else None,
+                    eta_is_high=not step_times,
                     vram_cur_gb=v_cur,
                     vram_peak_gb=v_peak,
                 )
@@ -1503,8 +1524,9 @@ class MAGI2Refiner:
     RETURN_NAMES = ("samples",)
     FUNCTION = "refine"
     DESCRIPTION = (
-        "Optional, between the Sampler and Decode. Makes a finished 12.5 fps clip about twice as large and 25 fps, "
-        "in one step. Uses the refiner of MAGI-2 Preview (7 GB in INT8, 13.5 GB in BF16) and its one-step LoRA. The sound stays the same."
+        "Optional, between the Sampler and Decode. Doubles the frame rate (e.g. 12.5 -> 25 fps or 25 -> 50 fps) "
+        "and enlarges the clip (~2.1x, 2x, 1440p, 4K, or same size) in one step, with automatic RAM offload and "
+        "overlapping spatial/temporal tiling for high resolutions and smaller GPUs. The sound stays the same."
     )
 
     @classmethod
@@ -1517,19 +1539,42 @@ class MAGI2Refiner:
                 "positive": ("MAGI2_COND", {"tooltip": "The same prompt as the Sampler."}),
                 "refiner": (refiner.choices(False),),
                 "one_step_lora": (refiner.choices(True),),
-                "size": (["Trained size (about 2.1x)", "Exactly 2x"], {
-                    "tooltip": "Best from 896x512, which becomes 1920x1088. Faces change more when the clip is smaller."}),
+                "size": (refiner.SIZE_CHOICES, {
+                    "tooltip": (
+                        "Trained size (~2.1x, best from 896x512 -> 1920x1088), Exactly 2x (720p -> 1440p), "
+                        "Same size (2x FPS only), or 2560 x 1440 / 3840 x 2160 with automatic spatial tiling."
+                    ),
+                }),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 0xFFFFFFFFFFFFFFFF}),
             },
             "optional": {
                 "noise": ("INT", {"default": 220, "min": 1, "max": 600, "advanced": True,
-                                  "tooltip": "How much is redrawn. 220 is what it was trained with; less stays closer to the clip."}),
+                                  "tooltip": "How much is redrawn. Keep at 220 (trained default) for clean motion; lower values stay closer to faces/refs but can leave ghosting around fast movement."}),
                 "text": (["Plain prompt", "Same as the Sampler"], {
                     "advanced": True, "tooltip": "The refiner was trained with the plain prompt. The other one saves a text encoding."}),
+                "enabled": ("BOOLEAN", {"default": True, "advanced": True,
+                                        "tooltip": "Turn off to pass the clip straight through without refining (faster iteration)."}),
+                "seconds_at_once": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 60.0, "step": 0.5, "advanced": True,
+                                              "tooltip": "0 = Auto (split long clips into overlapping time chunks when needed). Set > 0 to cap output seconds per chunk."}),
+                "picture_parts": ("INT", {"default": 0, "min": 0, "max": 16, "advanced": True,
+                                          "tooltip": "0 = Auto (whole frame up to 1088p; automatic overlapping spatial tiles at 1440p/4K when memory is tight). 1 = force whole frame; 2+ = split into overlapping tiles."}),
             },
         }
 
-    def refine(self, samples, positive, refiner, one_step_lora, size, seed, noise=220, text="Plain prompt"):
+    def refine(
+        self,
+        samples,
+        positive,
+        refiner,
+        one_step_lora,
+        size,
+        seed,
+        noise=220,
+        text="Plain prompt",
+        enabled=True,
+        seconds_at_once=0.0,
+        picture_parts=0,
+    ):
         import time
 
         import comfy.model_management as mm
@@ -1538,11 +1583,20 @@ class MAGI2Refiner:
 
         from .backend import refiner as stage
 
-        if float(samples["fps"]) != 12.5:
-            raise ValueError("The refiner doubles the frames, so the clip must be made at 12.5 fps (Empty Latent node).")
+        if not enabled:
+            print("[MAGI2-Refiner] Bypassed (enabled=False).", flush=True)
+            return (samples,)
+
+        in_fps = float(samples["fps"])
+        if abs(in_fps - 12.5) > 1e-3:
+            print(
+                f"[MAGI2-Refiner] Note: input is {in_fps:g} fps -> output will be {in_fps * 2:g} fps "
+                "(the refiner was trained on 12.5 -> 25 fps).",
+                flush=True,
+            )
+
         device = mm.get_torch_device()
-        width, height = samples["width"], samples["height"]
-        width, height = (width * 2, height * 2) if size == "Exactly 2x" else stage.trained_size(width, height)
+        width, height = stage.resolve_size(samples["width"], samples["height"], size)
         texts = positive.get("texts") or [positive["text"]]
         if text == "Plain prompt":
             from .backend.pipeline import encode_plain
@@ -1558,19 +1612,35 @@ class MAGI2Refiner:
         ready = time.perf_counter()
         bar = comfy.utils.ProgressBar(stage.LAYERS)
 
-        def tick(_):
+        def on_progress(done, total):
             mm.throw_exception_if_processing_interrupted()
-            bar.update(1)
+            bar.update_absolute(done, total)
 
         try:
-            out = stage.refine(samples, texts, weights, width, height, seed, device, tick, noise)
+            out = stage.refine(
+                samples,
+                texts,
+                weights,
+                width,
+                height,
+                seed,
+                device,
+                noise=noise,
+                seconds_at_once=float(seconds_at_once),
+                picture_parts=int(picture_parts),
+                progress=on_progress,
+                say=lambda msg: print(msg, flush=True),
+            )
         finally:
             del weights
             mm.soft_empty_cache()
         shape = out["video_lat"].shape
         peak = torch.cuda.max_memory_allocated(device) / 2**30 if device.type == "cuda" else 0
-        print(f"[MAGI2-W4A8] Refiner: {width}x{height} at 25 fps, {shape[-3] * shape[-2] * shape[-1]:,} tokens in "
-              f"{time.perf_counter() - ready:.1f}s, after {ready - start:.1f}s of loading | peak VRAM {peak:.1f} GiB", flush=True)
+        print(
+            f"[MAGI2-W4A8] Refiner: {width}x{height} at {out['fps']:g} fps, {shape[-3] * shape[-2] * shape[-1]:,} tokens in "
+            f"{time.perf_counter() - ready:.1f}s, after {ready - start:.1f}s of loading | peak VRAM {peak:.1f} GiB",
+            flush=True,
+        )
         return (out,)
 
 
@@ -1863,6 +1933,155 @@ class MAGI2EntroPackBuilder:
         return (str(target), summary, round(plan.estimated_gb, 2), round(plan.effective_bpp, 3))
 
 
+_PROFILE_SCENES = """A young woman with long hair walks through a busy market street and looks at the camera. Medium shot.
+---
+A knight in armor runs across a stone bridge and swings a sword. Wide shot, fast movement.
+---
+A small dog plays with a ball in a green garden with trees and a wooden house. Low camera.
+---
+A city street at night in the rain, cars pass, lights shine on the wet road. The camera moves slowly forward."""
+
+
+def _not_ternary(model: dict) -> None:
+    if model.get("progressive_experts_dir") and model.get("progressive_bpw", "Off") != "Off":
+        raise ValueError("Experts profiles do not work with the Ternary models. Choose an EntroPack, QTIP or W4A8 model in MAGI-2 · Load Model.")
+
+
+class MAGI2UseExpertsProfile:
+    CATEGORY = "MAGI-2"
+    RETURN_TYPES = ("MAGI2_MODEL",)
+    RETURN_NAMES = ("model",)
+    OUTPUT_TOOLTIPS = ("The same model with the style. Connect it to MAGI-2 · Sampler.",)
+    FUNCTION = "use"
+    DESCRIPTION = (
+        "Pushes the picture toward the style of a small profile file, without a style word in the prompt. The model itself "
+        "is not changed. Put it between Load Model and Sampler. Works with every model except Ternary."
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "model": ("MAGI2_MODEL", {"tooltip": "From MAGI-2 · Load Model: EntroPack, QTIP or W4A8. A LoRA can come before or after this node. With two of these nodes in a row, only the last one counts."}),
+                "profile": (choices_for("experts_profile"), {
+                    "tooltip": "The style to use. The list shows the profiles in ComfyUI/models/magi2-profiles. Press R after you add one. Get the anime profile with: python download_models.py --profiles",
+                }),
+                "strength": ("FLOAT", {
+                    "default": 1.0, "min": -2.0, "max": 2.0, "step": 0.05,
+                    "tooltip": "How hard it pushes toward the style. 1 = normal, 0.5 = lighter, 1.4 = the strongest: above it almost nothing changes. 0 = off, exactly the model without a profile. Below 0 = away from the style. If the picture looks strange, lower it.",
+                }),
+            },
+            "optional": {
+                "first_step": ("INT", {
+                    "default": 1, "min": 1, "max": 64,
+                    "tooltip": "The profile starts at this step. 1 = from the beginning. The first steps decide most of the picture, so leave it at 1 for a clear style.",
+                }),
+                "last_step": ("INT", {
+                    "default": 0, "min": 0, "max": 64,
+                    "tooltip": "The profile stops after this step. 0 = use it in all steps. With 8 steps, 4 gave almost the same style in our tests, and the other steps are a little faster. 2 was not enough.",
+                }),
+            },
+        }
+
+    @classmethod
+    def IS_CHANGED(cls, profile, **_):
+        try:  # a file that was made again under the same name
+            return resolve_asset("experts_profile", profile).stat().st_mtime
+        except OSError:
+            return ""
+
+    def use(self, model: dict, profile: str, strength: float = 1.0, first_step: int = 1, last_step: int = 0):
+        if not float(strength):
+            return (model,)
+        from .backend.experts_profile import ExpertsProfile
+
+        _not_ternary(model)
+        return ({**model, "experts_profile": ExpertsProfile(resolve_asset("experts_profile", profile), float(strength), first_step, last_step)},)
+
+
+class MAGI2CreateExpertsProfile:
+    CATEGORY = "MAGI-2"
+    RETURN_TYPES = ("MAGI2_SAMPLES", "STRING")
+    RETURN_NAMES = ("samples", "summary")
+    OUTPUT_TOOLTIPS = (
+        "The clips of the last run: first your style, then the other look. Connect to MAGI-2 · Decode Batch to see them.",
+        "Where the profile was saved, its size and the time.",
+    )
+    FUNCTION = "create"
+    OUTPUT_NODE = True
+    DESCRIPTION = (
+        "Makes an experts profile from words. It generates every scene twice, once in your style and once in the other one, "
+        "measures which neurons work more in your style, and saves that in ComfyUI/models/magi2-profiles. Needed once per style. "
+        "Connect samples to Decode Batch to see the clips of the last run: first your style, then the other one. Works with every model except Ternary."
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "model": ("MAGI2_MODEL", {"tooltip": "From MAGI-2 · Load Model: EntroPack, QTIP or W4A8. A LoRA before this node is part of what it learns from. A profile before it is ignored."}),
+                "text_encoder": (choices_for("text_encoder"), {"tooltip": "The model that reads your text. Leave it at auto."}),
+                "file_name": ("STRING", {"default": "my_style", "tooltip": "Name of the new profile, for example watercolor. It is saved in ComfyUI/models/magi2-profiles. A file with the same name is replaced."}),
+                "style": ("STRING", {
+                    "default": "2D anime, clean line art, cel shading, painted background", "multiline": True,
+                    "tooltip": "Only the LOOK you want: technique, colors, light, texture. Not what happens. Example: soft watercolor painting, visible paper, loose brush strokes. This text is put before every scene.",
+                }),
+                "compare_with": ("STRING", {
+                    "default": "realistic live-action film, real people, real places, natural light", "multiline": True,
+                    "tooltip": "The look your style is compared with. The profile keeps the difference between the two. Real film works for most styles. If your style is itself realistic, such as an old film, describe a clean modern film here.",
+                }),
+                "scenes": ("STRING", {
+                    "default": _PROFILE_SCENES, "multiline": True,
+                    "tooltip": "What happens in the clips, WITHOUT words about style. Put a line with only --- between scenes. Every scene is made in both looks. Mix people, action, animals and places. 2 is the minimum, 4 is a good start. Every 4 scenes are one more run.",
+                }),
+                "steps": ("INT", {"default": 8, "min": 4, "max": 50, "tooltip": "Steps for the clips it learns from. 8 is what we tested. More steps take longer."}),
+                "seed": ("INT", {"default": 42, "min": 0, "max": 0xFFFFFFFFFFFFFFFF, "tooltip": "Another seed makes other clips. Try one if the clips do not show your style well."}),
+            },
+            "optional": {
+                "scenes_file": ("STRING", {
+                    "default": "",
+                    "tooltip": "Optional. Full path of a .txt file with your scenes, for example C:\\scenes\\my_scenes.txt. It replaces the scenes field. Put a line with only --- between scenes, or write one scene per line.",
+                }),
+            },
+            "hidden": {"unique_id": "UNIQUE_ID"},
+        }
+
+    def create(self, model: dict, text_encoder: str, file_name: str, style: str, compare_with: str, scenes: str,
+               steps: int = 8, seed: int = 42, scenes_file: str = "", unique_id=None):
+        from .backend.monitor import notify
+        from .backend.paths import new_profile_path
+        from .backend.pipeline import encode_text_batch
+        from .backend.experts_profile import ProfileRecorder, read_scenes
+
+        _not_ternary(model)
+        path = new_profile_path(file_name)
+        scene_list = read_scenes(scenes, scenes_file)
+        if len(scene_list) < 2:
+            raise ValueError("Create Experts Profile needs 2 scenes or more, separated by a line with ---.")
+        if not style.strip() or not compare_with.strip():
+            raise ValueError("Describe both looks: style and compare_with.")
+        looks = (style.strip().rstrip("."), compare_with.strip().rstrip("."))  # the style first: the preview shows the first clip
+        encoder, code_dir = resolve_asset("text_encoder", text_encoder), find_magi2_code_dir()
+        latent = {"width": 1280, "height": 720, "seconds": 1.0, "fps": 12.5, "batch_size": 1}
+        recorder, runs = ProfileRecorder([]), [scene_list[i : i + 4] for i in range(0, len(scene_list), 4)]
+        notify(unique_id, profile={"reset": True})
+        recorder.on_layer = lambda learned: notify(unique_id, profile=learned)
+        for n, run in enumerate(runs):  # 8 clips at a time fit on the card; the work of all runs is added up
+            print(f"[MAGI2-Profile] Run {n + 1} of {len(runs)}: {len(run)} scene(s) in both looks", flush=True)
+            notify(unique_id, run=f"Run {n + 1} of {len(runs)}")
+            positive = encode_text_batch(encoder, [f"{look}. {scene}" for look in looks for scene in run], code_dir)
+            recorder.groups = [1] * len(run) + [0] * len(run)
+            samples, report = MAGI2Sampler().sample(
+                {**model, "experts_profile": recorder}, positive, latent, seed=(seed + n * 1000) % 2**64, steps=steps, unique_id=unique_id,
+                sampler_name="unipc2_bh2_logsnr", scheduler="magi2_shifted", speed_mode="Exact",
+            )
+        recorder.save(path, {"style": looks[0], "compared_with": looks[1], "scenes": scene_list, "steps": int(steps), "seed": int(seed),
+                             "model": os.path.basename(str(model["model_path"]))})
+        summary = f"Profile saved: {path.name} ({path.stat().st_size / 1e6:.0f} MB). Press R and choose it in MAGI-2 · Use Experts Profile.\n{report}"
+        print(f"[MAGI2-Profile] {summary}", flush=True)
+        return {"ui": {"text": [summary]}, "result": (samples, summary)}
+
+
 _REGISTRY = [
     # Clean V2 workflow nodes
     (MAGI2HardwareAdvisor, "MAGI-2 · Hardware Advisor"),
@@ -1883,6 +2102,8 @@ _REGISTRY = [
     (MAGI2LoadSavedClip, "MAGI-2 · Load Saved Clip"),
     (MAGI2LongVideo, "MAGI-2 · Long Video (Experimental)"),
     (MAGI2SmallStart, "MAGI-2 · Grow: Own Sizes (Experimental)"),
+    (MAGI2UseExpertsProfile, "MAGI-2 · Use Experts Profile"),
+    (MAGI2CreateExpertsProfile, "MAGI-2 · Create Experts Profile"),
     # Legacy V1 nodes kept for 100% backward compatibility with saved workflows
     (MAGI2W4A8BlockSwap, "MAGI-2 · Memory & Swap (Legacy)"),
     (MAGI2W4A8ModelLoader, "MAGI-2 · Load Model (Legacy)"),
