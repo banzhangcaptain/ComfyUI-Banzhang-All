@@ -106,6 +106,12 @@ Three ready-to-use workflows live in [`workflows/`](workflows/) — download a J
 
 ## Changelog
 
+### v2.3.4 — 2027-01-02
+
+- Updated: **MAGI-2 workflow** to the 0102 version (7 nodes / 8 links).
+- Fixed: **MAGI-2 memory stability** — reverted unstable DirectIO plain-memory fallback, added 16 MiB chunked reads and RAM pressure relief on 32G machines, and calibrated 10s ETA estimation.
+- Fixed: **MAGI-2 media-rack auto-binding** — reference images are only bound when explicitly mentioned in the prompt; expert radar labels now reflect actual cache state.
+
 ### v2.3.3 — 2027-01-01
 
 - Upgraded: **MAGI-2 built-in engine to upstream v0.2.31** — adds native precompiled INT8 Mamad Attention, EntroPack INT8 Fast / Compact, Refiner tiling and long-video OOM guards, with Windows compatibility fixes and all in-house features preserved.
@@ -424,6 +430,12 @@ Please open a GitHub Issue and include your ComfyUI version plus the last lines 
 [`workflows/`](workflows/) 目录提供三个成品工作流，下载 JSON 直接拖进 ComfyUI 即可使用：标准三采、Tela 三采引擎、ACE Music 一键流。
 
 ## 更新日志
+
+### v2.3.4 — 2027-01-02
+
+- 更新：**MAGI-2 工作流**至 0102 版（7 节点 / 8 连线）。
+- 修复：**MAGI-2 内存稳定性** —— 回退不稳定的 DirectIO 普通内存兜底，改 16 MiB 分块读取与内存应急释放，校准 10 秒 ETA。
+- 修复：**MAGI-2 媒体架自动绑定** —— 仅在提示词点名时绑定参考图；专家雷达图例按真实缓存状态显示。
 
 ### v2.3.3 — 2027-01-01
 
