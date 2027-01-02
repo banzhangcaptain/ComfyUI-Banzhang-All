@@ -58,6 +58,33 @@ def is_entropack_dir(path: str | Path) -> bool:
         return False
 
 
+def entropack_model_bytes(path: str | Path) -> int:
+    """Bytes on disk of a single-file or sharded model, resolving subdir/junction shard paths."""
+    p = Path(path)
+    try:
+        if p.is_file():
+            return p.stat().st_size
+        if p.is_dir():
+            idx = p / "model.safetensors.index.json"
+            if idx.is_file():
+                wm = json.loads(idx.read_text(encoding="utf-8")).get("weight_map", {})
+                seen: set[str] = set()
+                total = 0
+                for name in wm.values():
+                    if name in seen:
+                        continue
+                    seen.add(name)
+                    fp = p / name
+                    if fp.is_file():
+                        total += fp.stat().st_size
+                if total:
+                    return total
+            return sum(f.stat().st_size for f in p.glob("*.safetensors"))
+    except OSError:
+        pass
+    return 0
+
+
 def _patch_entropack_device_caps() -> None:
     """Compat shim for PyTorch < 2.10 where _CudaDeviceProperties lacks max_threads_per_block."""
     try:
@@ -1691,10 +1718,7 @@ class EntroPackMagi2Wrapper:
         model_disk_bytes = 0
         try:
             mp = Path(model_dir)
-            if mp.is_file():
-                model_disk_bytes = mp.stat().st_size
-            elif mp.is_dir():
-                model_disk_bytes = sum(f.stat().st_size for f in mp.glob("*.safetensors"))
+            model_disk_bytes = entropack_model_bytes(mp)
         except OSError:
             pass
         ram_total_b = int(round(advisor._detect_ram()[0] * (1024**3)))

@@ -1338,10 +1338,8 @@ def sample_latents(
         _est_b = 0
         try:
             mp = Path(model_path)
-            if mp.is_file():
-                _est_b = mp.stat().st_size
-            elif mp.is_dir():
-                _est_b = sum(f.stat().st_size for f in mp.glob("*.safetensors"))
+            from .entropack_ops import entropack_model_bytes
+            _est_b = entropack_model_bytes(mp)
         except OSError:
             pass
         _lbl = "QTIP 2-BIT" if "qtip" in str(model_path).lower() else ("W4A8" if "w4a8" in str(model_path).lower() else "MAGI-2")

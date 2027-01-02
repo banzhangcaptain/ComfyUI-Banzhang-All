@@ -42,7 +42,20 @@ def disk_gb_s(model: Path, seconds: float = 2.0) -> float | None:
     """GB/s of the files of ``model``, read in the same way as during a video. Reads only."""
     from .pread_safetensors import AlignedPinnedBuffer, _SingleSafetensors
 
-    files = sorted(model.glob("*.safetensors")) if model.is_dir() else [model]
+    if model.is_dir():
+        files = []
+        idx = model / "model.safetensors.index.json"
+        if idx.is_file():
+            try:
+                wm = json.loads(idx.read_text(encoding="utf-8")).get("weight_map", {})
+                paths = {model / name for name in wm.values() if name.endswith(".safetensors")}
+                files = sorted(p for p in paths if p.is_file())
+            except (OSError, ValueError):
+                files = []
+        if not files:
+            files = sorted(model.glob("*.safetensors"))
+    else:
+        files = [model]
     if not files:
         return None
     buffer, read, spent = AlignedPinnedBuffer(pin_memory=False), 0, 0.0
